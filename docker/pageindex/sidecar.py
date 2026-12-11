@@ -26,6 +26,9 @@ import httpx
 
 PAPERLESS_URL = os.environ.get("PAPERLESS_URL", "http://webserver:8000").rstrip("/")
 PAPERLESS_TOKEN = os.environ.get("PAPERLESS_TOKEN", "")
+PAPERLESS_USERNAME = os.environ.get("PAPERLESS_USERNAME", "")
+PAPERLESS_PASSWORD = os.environ.get("PAPERLESS_PASSWORD", "")
+_token_cache = {"token": PAPERLESS_TOKEN}
 LLAMA_BASE_URL = os.environ.get("LLAMA_BASE_URL", "http://llama:8080/v1").rstrip("/")
 STORE = Path(os.environ.get("PAGEINDEX_STORE", "/data"))
 POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
