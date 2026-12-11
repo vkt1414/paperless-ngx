@@ -322,6 +322,7 @@ export class DocumentDetailComponent
   })
 
   readonly previewCurrentPage = signal(1)
+  readonly chatHighlights = signal<{ page: number; box: number[] }[]>([])
   readonly previewNumPages = signal<number>(undefined)
   readonly previewZoomSetting = signal<PdfZoomLevel>(PdfZoomLevel.One)
   readonly previewZoomScale = signal<PdfZoomScale>(PdfZoomScale.PageWidth)
@@ -637,6 +638,12 @@ export class DocumentDetailComponent
             return
           }
           this.documentId.set(doc.id)
+          try {
+            const raw = localStorage.getItem(`paperless-chat-highlights-${doc.id}`)
+            const highlights = raw ? JSON.parse(raw) : []
+            this.chatHighlights.set(highlights)
+            if (highlights.length) this.previewCurrentPage.set(highlights[0].page)
+          } catch { this.chatHighlights.set([]) }
           this.documentDetailsLoaded.set(true)
           this.suggestions.set(null)
           this.suggestionSourceOverride.set(null)

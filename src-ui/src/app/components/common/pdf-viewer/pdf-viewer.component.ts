@@ -53,6 +53,7 @@ export class PngxPdfViewerComponent
   @Input() renderMode: PdfRenderMode = PdfRenderMode.All
   @Input() selectable = true
   @Input() searchQuery = ''
+  @Input() highlights: { page: number; box: number[] }[] = []
   @Input() zoom: PdfZoomLevel = PdfZoomLevel.One
   @Input() zoomScale: PdfZoomScale = PdfZoomScale.PageWidth
 
@@ -89,6 +90,7 @@ export class PngxPdfViewerComponent
 
   private readonly onPageRendered = () => {
     this.hasRenderedPage = true
+    this.drawHighlights()
     this.dispatchFindIfReady()
     this.rendered.emit()
   }
@@ -128,8 +130,37 @@ export class PngxPdfViewerComponent
       )
     }
 
+    if (changes['highlights']) {
+      this.drawHighlights()
+    }
+
     if (changes['searchQuery']) {
       this.dispatchFindIfReady()
+    }
+  }
+
+  // Citation highlight overlay: translucent boxes at fractional
+  // coordinates over the rendered page element.
+  private drawHighlights(): void {
+    const root = this.viewer.nativeElement
+    root.querySelectorAll('.chat-highlight').forEach((el) => el.remove())
+    for (const h of this.highlights ?? []) {
+      const pageEl = root.querySelector(
+        `.page[data-page-number="${h.page}"]`
+      ) as HTMLElement | null
+      if (!pageEl || h.box?.length !== 4) continue
+      const [x0, y0, x1, y1] = h.box
+      const div = this.document.createElement('div')
+      div.className = 'chat-highlight'
+      div.style.cssText =
+        `position:absolute;left:${x0 * 100}%;top:${y0 * 100}%;` +
+        `width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%;` +
+        'background:rgba(255,213,79,.55);outline:2px solid rgba(255,160,0,.9);' +
+        'pointer-events:none;z-index:5;border-radius:2px'
+      if (getComputedStyle(pageEl).position === 'static') {
+        pageEl.style.position = 'relative'
+      }
+      pageEl.appendChild(div)
     }
   }
 

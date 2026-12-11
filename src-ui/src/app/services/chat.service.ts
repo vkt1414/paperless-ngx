@@ -14,9 +14,17 @@ export interface ChatMessage {
   references?: ChatReference[]
 }
 
+export interface ChatHighlight {
+  page: number
+  text?: string
+  box: [number, number, number, number]
+}
+
 export interface ChatReference {
   id: number
   title: string
+  pages?: number[]
+  highlights?: ChatHighlight[]
 }
 
 export interface ParsedChatResponse {

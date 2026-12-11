@@ -507,7 +507,7 @@
               [sourceRevision]="previewRevision()"
               [password]="pdfPassword()"
               [renderMode]="PdfRenderMode.All"
-              [page]="previewCurrentPage()" (pageChange)="previewCurrentPage.set($event)"
+              [page]="previewCurrentPage()" [highlights]="chatHighlights()" (pageChange)="previewCurrentPage.set($event)"
               [zoomScale]="previewZoomScale()"
               [zoom]="previewZoomSetting()"
               (loadError)="onError($event)"

@@ -63,6 +63,15 @@ export class ChatComponent implements OnInit {
     )
   }
 
+  public storeHighlights(reference: ChatReference): void {
+    if (reference.highlights?.length) {
+      localStorage.setItem(
+        `paperless-chat-highlights-${reference.id}`,
+        JSON.stringify(reference.highlights)
+      )
+    }
+  }
+
   public expandReferences(message: ChatMessage): void {
     this.expandedReferences.update((expanded) => new Set(expanded).add(message))
   }
