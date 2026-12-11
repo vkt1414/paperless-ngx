@@ -62,7 +62,8 @@ def upload(token):
             time.sleep(10)
             try:
                 s, body = req("GET", f"/api/tasks/?task_id={task_id}", token=token)
-                tasks = json.loads(body)
+                parsed = json.loads(body)
+                tasks = parsed.get("results", parsed) if isinstance(parsed, dict) else parsed
                 if tasks and tasks[0].get("status") == "SUCCESS":
                     doc_id = tasks[0].get("related_document")
                     log("ingested document id", doc_id); return doc_id
