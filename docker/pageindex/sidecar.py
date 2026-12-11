@@ -104,9 +104,17 @@ def ask(question: str, pageindex_doc_ids: list[str]) -> str:
 # ---------- Paperless polling / indexing ----------
 
 def _paperless() -> httpx.Client:
+    # Token if given, else log in with admin user/pass (compose bootstrap,
+    # so a fresh `docker compose up` needs no manual token step).
+    if not _token_cache["token"] and PAPERLESS_USERNAME:
+        r = httpx.post(f"{PAPERLESS_URL}/api/token/",
+                       json={"username": PAPERLESS_USERNAME,
+                             "password": PAPERLESS_PASSWORD}, timeout=60)
+        r.raise_for_status()
+        _token_cache["token"] = r.json()["token"]
     return httpx.Client(
         base_url=PAPERLESS_URL,
-        headers={"Authorization": f"Token {PAPERLESS_TOKEN}"},
+        headers={"Authorization": f"Token {_token_cache['token']}"},
         timeout=60,
     )
 
