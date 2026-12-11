@@ -108,7 +108,13 @@ def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
         answer = "".join(c if isinstance(c, str) else str(c)
                          for c in answer)
     pages = sorted({int(a or b) for a, b in _CITE_RE.findall(answer)})
-    clean = _CITE_RE.sub("", answer).strip()
+    blocks = re.findall(r'block(?:_id)?=["\']?([^"\'\s/>;]+)', answer)
+    boxes = re.findall(r'box=["\']([0-9.,]+)["\']', answer)
+    if blocks or boxes:
+        print(f"[pageindex] citation blocks={blocks} boxes={boxes}",
+              flush=True)
+    clean = _CITE_RE.sub("", answer)
+    clean = re.sub(r"</?answer>", "", clean).strip()
     return clean, pages
 
 
