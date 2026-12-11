@@ -1,6 +1,8 @@
 # Merge into your Paperless compose stack. Paperless itself stays stock;
 # the routing patch is enabled by PAPERLESS_AI_CHAT_ENGINE on webserver.
 services:
+  # Paperless must allow the sidecar's Host header, add to webserver env:
+  #   PAPERLESS_ALLOWED_HOSTS: localhost,webserver
   pageindex:
     build: ./docker/pageindex
     restart: unless-stopped
