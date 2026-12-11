@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from typing import TYPE_CHECKING
@@ -113,6 +114,55 @@ def _format_chat_metadata_trailer(references: list[dict[str, int | str]]) -> str
     )
 
 
+
+# --- PageIndex sidecar delegation (opt-in, see docker/pageindex/) ---
+# PAPERLESS_AI_CHAT_ENGINE=pageindex routes chat to the sidecar container
+# at PAPERLESS_PAGEINDEX_URL. Any failure before the first chunk falls
+# back to the native engine below, so chat never breaks because of it.
+
+def _pageindex_enabled() -> bool:
+    return os.environ.get("PAPERLESS_AI_CHAT_ENGINE", "").lower() == "pageindex"
+
+
+async def _stream_pageindex_chat(
+    query_str: str,
+    documents: QuerySet[Document],
+) -> AsyncIterator[str]:
+    import httpx
+
+    doc_ids = await sync_to_async(
+        lambda: list(documents.values_list("pk", flat=True)),
+    )()
+    url = os.environ.get(
+        "PAPERLESS_PAGEINDEX_URL",
+        "http://pageindex:8899",
+    ).rstrip("/")
+    timeout = httpx.Timeout(connect=5.0, read=3600.0, write=30.0, pool=5.0)
+    references: list[dict[str, int | str]] = []
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream(
+            "POST",
+            f"{url}/chat",
+            json={"q": query_str, "document_ids": doc_ids},
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                event = json.loads(line)
+                kind = event.get("type")
+                if kind == "status":
+                    yield f"_{event.get('text', '')}_\n\n"
+                elif kind == "answer":
+                    yield event.get("text", "")
+                elif kind == "error":
+                    yield CHAT_ERROR_MESSAGE
+                elif kind == "references":
+                    references = event.get("references", [])
+    if references:
+        yield _format_chat_metadata_trailer(references)
+
+
 async def stream_chat_with_documents(
     query_str: str,
     documents: QuerySet[Document],
@@ -120,6 +170,19 @@ async def stream_chat_with_documents(
     unrestricted: bool = False,
     output_language: str | None = None,
 ) -> AsyncIterator[str]:
+    if _pageindex_enabled():
+        try:
+            async with aclosing(
+                _stream_pageindex_chat(query_str, documents),
+            ) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+            return
+        except Exception as e:
+            logger.warning(
+                "PageIndex chat failed (%s), falling back to native chat",
+                e,
+            )
     try:
         async with aclosing(
             _stream_chat_with_documents(
