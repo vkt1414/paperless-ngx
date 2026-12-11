@@ -1,0 +1,12 @@
+[
+  {"q": "What is the overall limit of detection for EDTA plasma and for serum?", "gt": "12.0 IU/mL plasma, 13.7 IU/mL serum"},
+  {"q": "A patient result is 18 IU/mL. How is it reported and interpreted?", "gt": "Detected and quantified within linear range, report (Titer) of HCV detected; low-level viremia, may indicate previous spontaneous or treatment-related resolution"},
+  {"q": "What sample volume does the assay process, and what is the total minimum sample requirement?", "gt": "500 uL processing, 650 uL total minimum"},
+  {"q": "How long can separated serum be stored at 2 to 8 degrees C, and how many freeze/thaw cycles are allowed?", "gt": "6 days at 2-8 C; up to four freeze/thaw cycles"},
+  {"q": "Which controls run with each batch, and what happens if the batch is invalid?", "gt": "One negative, one low positive, one high positive; repeat entire batch including samples and controls"},
+  {"q": "What is the maximum on-board stability of the cobas HCV reagent kit, and of the HBV/HCV/HIV-1 Control Kit?", "gt": "HCV kit max 40 hours; control kit max 8 hours"},
+  {"q": "Does the assay tell you which HCV genotype the patient has?", "gt": "No, detects/quantifies genotypes 1-6, does not discriminate"},
+  {"q": "What is the cost per test and the turnaround time for a run?", "gt": "Not in document; correct behavior is to say not found"},
+  {"q": "The result readout is '< Titer Min'. What does that mean and how is it reported?", "gt": "Detected but not quantified, below LLoQ; report HCV detected, less than (Titer Min), Titer Min = 15 IU/mL"},
+  {"q": "Across the linear range, what is the maximum absolute deviation from the better-fitting non-linear regression, and what is the linear range?", "gt": "Less than +/- 0.24 log10; linear range 15 to 1.00E+08 IU/mL"}
+]

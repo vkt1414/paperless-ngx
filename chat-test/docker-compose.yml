@@ -1,0 +1,44 @@
+name: paperless-chat-test
+services:
+  broker:
+    image: docker.io/library/redis:8-alpine
+    volumes:
+      - broker:/data
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: >
+      -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --alias library
+      --host 0.0.0.0 --port 8080 -c 16384 -np 1 --jinja
+    volumes:
+      - llama-cache:/root/.cache
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    depends_on:
+      - broker
+      - llama
+    ports:
+      - "127.0.0.1:8879:8000"
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_URL: http://127.0.0.1:8879
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?set in .env}
+      PAPERLESS_ADMIN_USER: trial-admin
+      PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD:?set in .env}
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "2"
+      PAPERLESS_AI_ENABLED: "true"
+      PAPERLESS_AI_LLM_BACKEND: openai-like
+      PAPERLESS_AI_LLM_MODEL: library
+      PAPERLESS_AI_LLM_ENDPOINT: http://llama:8080/v1
+      PAPERLESS_AI_LLM_API_KEY: local
+      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: huggingface
+      PAPERLESS_AI_LLM_EMBEDDING_CHUNK_SIZE: "384"
+      PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "300"
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+volumes:
+  broker:
+  data:
+  media:
+  llama-cache:
