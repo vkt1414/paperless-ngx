@@ -1,0 +1,241 @@
+"""PageIndex sidecar for Paperless-ngx.
+
+Polls Paperless for documents, builds one PageIndex section tree per
+document in the background, and answers chat questions by navigating the
+tree. Stdlib HTTP server; the only third-party imports are httpx and the
+pinned pageindex package, isolated in the adapter section below.
+
+Endpoints:
+  GET  /health                 -> {"ok": true}
+  GET  /status                 -> {paperless_id: {...}, ...}
+  GET  /status/<paperless_id>  -> {...}
+  POST /chat {"q": str, "document_ids": [int, ...]}
+       -> NDJSON stream: status events, answer, references
+"""
+
+import json
+import os
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import httpx
+
+PAPERLESS_URL = os.environ.get("PAPERLESS_URL", "http://webserver:8000").rstrip("/")
+PAPERLESS_TOKEN = os.environ.get("PAPERLESS_TOKEN", "")
+LLAMA_BASE_URL = os.environ.get("LLAMA_BASE_URL", "http://llama:8080/v1").rstrip("/")
+STORE = Path(os.environ.get("PAGEINDEX_STORE", "/data"))
+POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
+PORT = int(os.environ.get("PORT", "8899"))
+REQUEST_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", "3600"))
+
+REGISTRY_PATH = STORE / "registry.json"
+_lock = threading.Lock()
+_registry: dict = {}
+_model_id: str | None = None
+
+
+# ---------- registry ----------
+
+def load_registry() -> dict:
+    global _registry
+    try:
+        _registry = json.loads(REGISTRY_PATH.read_text())
+    except (OSError, ValueError):
+        _registry = {}
+    return _registry
+
+
+def save_registry() -> None:
+    STORE.mkdir(parents=True, exist_ok=True)
+    REGISTRY_PATH.write_text(json.dumps(_registry, indent=2))
+
+
+def set_status(paperless_id: int, **fields) -> None:
+    with _lock:
+        entry = _registry.setdefault(str(paperless_id), {})
+        entry.update(fields)
+        entry["updated_at"] = time.time()
+        save_registry()
+
+
+# ---------- PageIndex adapter (only code touching upstream API) ----------
+
+def _model() -> str:
+    """Ask the LLM server what it serves; PageIndex routes via LiteLLM,
+    which needs an explicit openai/ provider prefix."""
+    global _model_id
+    if _model_id:
+        return _model_id
+    try:
+        r = httpx.get(LLAMA_BASE_URL + "/models", timeout=10)
+        r.raise_for_status()
+        _model_id = r.json()["data"][0]["id"]
+    except Exception:
+        _model_id = "default"
+    return _model_id if _model_id.startswith("openai/") else f"openai/{_model_id}"
+
+
+def _client():
+    from pageindex import PageIndexClient
+
+    backend = {"api_key": "x", "base_url": LLAMA_BASE_URL, "timeout": REQUEST_TIMEOUT}
+    model = _model()
+    return PageIndexClient(
+        index={"model": model, "backend": backend, "storage_path": str(STORE / "trees")},
+        chat={"model": model, "backend": backend},
+    )
+
+
+def build_tree(pdf_path: Path) -> str:
+    """Index one PDF; returns the PageIndex doc_id."""
+    return _client().submit_document(str(pdf_path))["doc_id"]
+
+
+def ask(question: str, pageindex_doc_ids: list[str]) -> str:
+    answer = _client().chat(question, doc_id=pageindex_doc_ids)
+    if isinstance(answer, str):
+        return answer
+    return "".join(c if isinstance(c, str) else str(c) for c in answer)
+
+
+# ---------- Paperless polling / indexing ----------
+
+def _paperless() -> httpx.Client:
+    return httpx.Client(
+        base_url=PAPERLESS_URL,
+        headers={"Authorization": f"Token {PAPERLESS_TOKEN}"},
+        timeout=60,
+    )
+
+
+def index_document(doc: dict) -> None:
+    pid = doc["id"]
+    title = doc.get("title") or f"document-{pid}"
+    set_status(pid, title=title, state="indexing", started_at=time.time())
+    try:
+        with _paperless() as client:
+            r = client.get(f"/api/documents/{pid}/download/")
+            r.raise_for_status()
+            pdf = STORE / "pdfs" / f"{pid}.pdf"
+            pdf.parent.mkdir(parents=True, exist_ok=True)
+            pdf.write_bytes(r.content)
+        doc_id = build_tree(pdf)
+        set_status(
+            pid,
+            state="ready",
+            pageindex_doc_id=doc_id,
+            build_seconds=round(time.time() - _registry[str(pid)]["started_at"], 1),
+            error=None,
+        )
+        print(f"[pageindex] ready paperless={pid} title={title!r}", flush=True)
+    except Exception as e:  # keep polling; surface failure in status
+        traceback.print_exc()
+        set_status(pid, state="failed", error=str(e)[:500])
+
+
+def poll_loop() -> None:
+    load_registry()
+    while True:
+        try:
+            with _paperless() as client:
+                r = client.get("/api/documents/", params={"page_size": 100})
+                r.raise_for_status()
+                docs = r.json().get("results", [])
+            for doc in docs:
+                entry = _registry.get(str(doc["id"]), {})
+                if entry.get("state") in ("ready", "indexing"):
+                    continue
+                # Sequential on purpose: one tiny local model, no stampede.
+                index_document(doc)
+        except Exception:
+            traceback.print_exc()
+        time.sleep(POLL_SECONDS)
+
+
+# ---------- HTTP ----------
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):  # quieter logs
+        print(f"[pageindex] {self.command} {self.path}", flush=True)
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/health":
+            self._json({"ok": True})
+        elif self.path == "/status":
+            self._json(_registry)
+        elif self.path.startswith("/status/"):
+            pid = self.path.rsplit("/", 1)[-1]
+            entry = _registry.get(pid)
+            self._json(entry or {"state": "unknown"}, 200 if entry else 404)
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if self.path != "/chat":
+            self._json({"error": "not found"}, 404)
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            self._json({"error": "bad json"}, 400)
+            return
+        question = payload.get("q", "")
+        wanted = [str(i) for i in payload.get("document_ids", [])]
+        entries = {pid: _registry[pid] for pid in wanted if pid in _registry}
+        if not wanted:  # whole library
+            entries = dict(_registry)
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+
+        def emit(obj):
+            self.wfile.write((json.dumps(obj) + "\n").encode())
+            self.wfile.flush()
+
+        ready = {p: e for p, e in entries.items() if e.get("state") == "ready"}
+        pending = {p: e for p, e in entries.items() if e.get("state") != "ready"}
+        for pid, e in pending.items():
+            emit({"type": "status",
+                  "text": f"Indexing '{e.get('title', pid)}' ({e.get('state')})..."})
+        if not ready:
+            emit({"type": "answer",
+                  "text": "No indexed documents yet. Indexing is in progress, "
+                          "check /status and try again shortly."})
+            return
+        emit({"type": "status", "text": "Searching document sections..."})
+        try:
+            answer = ask(question, [e["pageindex_doc_id"] for e in ready.values()])
+        except Exception as e:
+            traceback.print_exc()
+            emit({"type": "answer", "text": f"PageIndex chat failed: {e}"})
+            return
+        emit({"type": "answer", "text": answer})
+        emit({"type": "references", "references": [
+            {"id": int(pid), "title": e.get("title", pid)}
+            for pid, e in ready.items()
+        ]})
+
+
+def main() -> None:
+    STORE.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=poll_loop, daemon=True).start()
+    print(f"[pageindex] listening on :{PORT}, paperless={PAPERLESS_URL}, "
+          f"llama={LLAMA_BASE_URL}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

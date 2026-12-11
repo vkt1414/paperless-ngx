@@ -1,0 +1,21 @@
+# Merge into your Paperless compose stack. Paperless itself stays stock;
+# the routing patch is enabled by PAPERLESS_AI_CHAT_ENGINE on webserver.
+services:
+  pageindex:
+    build: ./docker/pageindex
+    restart: unless-stopped
+    environment:
+      PAPERLESS_URL: http://webserver:8000
+      PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:?set a Paperless API token}
+      LLAMA_BASE_URL: http://llama:8080/v1
+      PAGEINDEX_STORE: /data
+    volumes:
+      - pageindex-data:/data
+    ports:
+      - "127.0.0.1:8899:8899"
+    depends_on:
+      - webserver
+      - llama
+
+volumes:
+  pageindex-data:
