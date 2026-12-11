@@ -1,0 +1,17 @@
+services:
+  paddleocr:
+    image: paperless-paddleocr-worker:3.8
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+  webserver:
+    image: paperless-with-paddle:3.6.0
+    depends_on:
+      paddleocr:
+        condition: service_healthy
+    environment:
+      PAPERLESS_OCR_USER_ARGS: '{"plugins":["/usr/src/paperless/paperless_paddle.py"],"ocr_engine":"auto"}'
