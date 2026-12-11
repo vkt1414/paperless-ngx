@@ -121,6 +121,27 @@ def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
     return clean, pages
 
 
+def highlight_candidates(answer: str) -> list[str]:
+    """Values worth boxing, best first. Unit-bearing and catalog-code
+    values win; bare integers (assay names like 6800) and bare percents
+    (95% CI boilerplate) are noise and only used if nothing better."""
+    units = r"(?:IU/mL|hours?|days?|weeks?|months?|µL|mL|L|°C)"
+    num = r"\d[\d,.]*(?:[eE][+-]?\d+)?"
+    strong = re.findall(rf"{num}\s?{units}|\d{{9,}}", answer)
+    decimals = [d for d in re.findall(r"\d+\.\d+", answer)
+                if not any(d in s for s in strong)]
+    weak = re.findall(r"\d[\d,.]*\s?%", answer)
+    out = []
+    for cand in strong + decimals:
+        cand = cand.strip()
+        if len(cand) >= 3 and cand not in out:
+            out.append(cand)
+    if not out:
+        out = [c.strip() for c in dict.fromkeys(weak)
+               if len(c.strip()) >= 3]
+    return out[:8]
+
+
 def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
     """Highlight boxes: locate answer values in the PDF text layer on
     cited pages. Deterministic, no vision model. Returns page + box
@@ -132,9 +153,7 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
         import fitz  # PyMuPDF
     except ImportError:
         return []
-    # candidate strings: numbers with units/decimals, catalog-like codes
-    cands = re.findall(r"\d[\d,.]*\s?(?:IU/mL|hours?|days?|%|µL|mL)?|\d{9,}", answer)
-    cands = [c.strip() for c in dict.fromkeys(cands) if len(c.strip()) >= 3][:12]
+    cands = highlight_candidates(answer)
     out = []
     doc = fitz.open(pdf)
     for page_no in pages:
