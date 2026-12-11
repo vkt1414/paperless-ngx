@@ -26,11 +26,35 @@ export interface ParsedChatResponse {
 
 export const CHAT_METADATA_DELIMITER = '\n\n__PAPERLESS_CHAT_METADATA__'
 
+
+export const CHAT_STATUS_PREFIX = '__PAPERLESS_CHAT_STATUS__'
+
+// Collapse consecutive status lines (working indicator + timer) into the
+// latest one only, so the timer overwrites itself like modern chat tools.
+export function collapseChatStatus(content: string): string {
+  const lines = content.split('\n')
+  const out: string[] = []
+  for (const line of lines) {
+    if (line.startsWith(CHAT_STATUS_PREFIX)) {
+      const text = line.slice(CHAT_STATUS_PREFIX.length)
+      if (out.length && out[out.length - 1].startsWith('_') &&
+          out[out.length - 1].endsWith('_')) {
+        out[out.length - 1] = `_${text}_`
+      } else {
+        out.push(`_${text}_`)
+      }
+    } else {
+      out.push(line)
+    }
+  }
+  return out.join('\n')
+}
+
 export function parseChatResponse(response: string): ParsedChatResponse {
   const delimiterIndex = response.indexOf(CHAT_METADATA_DELIMITER)
 
   if (delimiterIndex === -1) {
-    return { content: response }
+    return { content: collapseChatStatus(response) }
   }
 
   const metadataString = response.slice(
@@ -43,12 +67,12 @@ export function parseChatResponse(response: string): ParsedChatResponse {
     }
 
     return {
-      content: response.slice(0, delimiterIndex),
+      content: collapseChatStatus(response.slice(0, delimiterIndex)),
       references: metadata.references ?? [],
     }
   } catch {
     return {
-      content: response.slice(0, delimiterIndex),
+      content: collapseChatStatus(response.slice(0, delimiterIndex)),
     }
   }
 }

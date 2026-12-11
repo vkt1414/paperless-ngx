@@ -152,7 +152,7 @@ async def _stream_pageindex_chat(
                 event = json.loads(line)
                 kind = event.get("type")
                 if kind == "status":
-                    yield f"_{event.get('text', '')}_\n\n"
+                    yield f"__PAPERLESS_CHAT_STATUS__{event.get('text', '')}\n"
                 elif kind == "answer":
                     yield event.get("text", "")
                 elif kind == "error":
