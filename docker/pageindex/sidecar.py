@@ -215,13 +215,41 @@ class Handler(BaseHTTPRequestHandler):
                   "text": "No indexed documents yet. Indexing is in progress, "
                           "check /status and try again shortly."})
             return
-        emit({"type": "status", "text": "Searching document sections..."})
-        try:
-            answer = ask(question, [e["pageindex_doc_id"] for e in ready.values()])
-        except Exception as e:
+        # Codex-style working indicator: rotating status + elapsed timer,
+        # heartbeat every 5s while the model works in a thread.
+        import queue as _queue
+        verbs = ["Searching document sections", "Reading relevant pages",
+                 "Checking tables and values", "Composing answer"]
+        result: _queue.Queue = _queue.Queue()
+
+        def _work():
+            try:
+                result.put(("ok", ask(
+                    question,
+                    [e["pageindex_doc_id"] for e in ready.values()])))
+            except Exception as e:  # noqa: BLE001
+                result.put(("err", e))
+
+        threading.Thread(target=_work, daemon=True).start()
+        started = time.time()
+        tick = 0
+        while True:
+            try:
+                kind, value = result.get(timeout=5)
+                break
+            except _queue.Empty:
+                elapsed = int(time.time() - started)
+                emit({"type": "status",
+                      "text": f"{verbs[min(tick, len(verbs) - 1)]}... "
+                              f"({elapsed}s)"})
+                tick += 1
+        if kind == "err":
             traceback.print_exc()
-            emit({"type": "answer", "text": f"PageIndex chat failed: {e}"})
+            emit({"type": "answer", "text": f"PageIndex chat failed: {value}"})
             return
+        answer = value
+        emit({"type": "status",
+              "text": f"Done in {int(time.time() - started)}s"})
         emit({"type": "answer", "text": answer})
         emit({"type": "references", "references": [
             {"id": int(pid), "title": e.get("title", pid)}
