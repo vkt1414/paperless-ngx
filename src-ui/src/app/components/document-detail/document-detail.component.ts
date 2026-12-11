@@ -814,7 +814,16 @@ export class DocumentDetailComponent
     this.toastService.showInfo($localize`Document reloaded.`)
   }
 
+  private readonly onChatHighlights = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    if (detail?.id === this.documentId() && detail.highlights?.length) {
+      this.chatHighlights.set(detail.highlights)
+      this.previewCurrentPage.set(detail.highlights[0].page)
+    }
+  }
+
   ngOnInit(): void {
+    window.addEventListener('paperless-chat-highlights', this.onChatHighlights)
     this.setZoom(
       this.settings.get(SETTINGS_KEYS.PDF_VIEWER_ZOOM_SETTING) as PdfZoomScale
     )

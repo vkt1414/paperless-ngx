@@ -69,6 +69,13 @@ export class ChatComponent implements OnInit {
         `paperless-chat-highlights-${reference.id}`,
         JSON.stringify(reference.highlights)
       )
+      // Already viewing this document: routerLink will not reload it,
+      // so notify document-detail directly to jump + draw boxes.
+      window.dispatchEvent(
+        new CustomEvent('paperless-chat-highlights', {
+          detail: { id: reference.id, highlights: reference.highlights },
+        })
+      )
     }
   }
 
