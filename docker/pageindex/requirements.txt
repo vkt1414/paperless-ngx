@@ -2,3 +2,4 @@
 # then run the eval before deploying.
 pageindex>=0.2
 httpx>=0.27
+PyMuPDF>=1.24

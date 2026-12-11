@@ -121,6 +121,35 @@ def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
     return clean, pages
 
 
+def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
+    """Highlight boxes: locate answer values in the PDF text layer on
+    cited pages. Deterministic, no vision model. Returns page + box
+    fractions (x0,y0,x1,y1 in 0..1) for a frontend overlay."""
+    pdf = STORE / "pdfs" / f"{pid}.pdf"
+    if not pdf.exists() or not pages:
+        return []
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        return []
+    # candidate strings: numbers with units/decimals, catalog-like codes
+    cands = re.findall(r"\d[\d,.]*\s?(?:IU/mL|hours?|days?|%|µL|mL)?|\d{9,}", answer)
+    cands = [c.strip() for c in dict.fromkeys(cands) if len(c.strip()) >= 3][:12]
+    out = []
+    doc = fitz.open(pdf)
+    for page_no in pages:
+        if not 1 <= page_no <= len(doc):
+            continue
+        page = doc[page_no - 1]
+        w, h = page.rect.width, page.rect.height
+        for cand in cands:
+            for rect in page.search_for(cand)[:2]:
+                out.append({"page": page_no, "text": cand,
+                            "box": [round(rect.x0 / w, 4), round(rect.y0 / h, 4),
+                                    round(rect.x1 / w, 4), round(rect.y1 / h, 4)]})
+    return out[:20]
+
+
 # ---------- Paperless polling / indexing ----------
 
 def _paperless() -> httpx.Client:
@@ -285,7 +314,9 @@ class Handler(BaseHTTPRequestHandler):
             if cited_pages:
                 title += ", p. " + ", ".join(str(p) for p in cited_pages)
             refs.append({"id": int(pid), "title": title,
-                         "pages": cited_pages})
+                         "pages": cited_pages,
+                         "highlights": find_boxes(int(pid), cited_pages,
+                                                  answer)})
         emit({"type": "references", "references": refs})
 
 
