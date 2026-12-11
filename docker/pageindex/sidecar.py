@@ -17,6 +17,7 @@ import json
 import os
 import threading
 import time
+import re
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -94,11 +95,21 @@ def build_tree(pdf_path: Path) -> str:
     return _client().submit_document(str(pdf_path))["doc_id"]
 
 
-def ask(question: str, pageindex_doc_ids: list[str]) -> str:
-    answer = _client().chat(question, doc_id=pageindex_doc_ids)
-    if isinstance(answer, str):
-        return answer
-    return "".join(c if isinstance(c, str) else str(c) for c in answer)
+_CITE_RE = re.compile(
+    r"<cite\s[^<>]*?\bpage=[\"']?(\d+)[^<>]*?(?:/>|>(?:[^<>]*)</cite>)"
+    r"|<doc=[^;<>]+;page=(\d+)(?:;block(?:_id)?=[^;<>]+)?>")
+
+
+def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
+    """Chat with citations; returns (clean answer, cited pages)."""
+    answer = _client().chat(question, doc_id=pageindex_doc_ids,
+                            citations=True)
+    if not isinstance(answer, str):
+        answer = "".join(c if isinstance(c, str) else str(c)
+                         for c in answer)
+    pages = sorted({int(a or b) for a, b in _CITE_RE.findall(answer)})
+    clean = _CITE_RE.sub("", answer).strip()
+    return clean, pages
 
 
 # ---------- Paperless polling / indexing ----------
@@ -255,14 +266,18 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             emit({"type": "answer", "text": f"PageIndex chat failed: {value}"})
             return
-        answer = value
+        answer, cited_pages = value
         emit({"type": "status",
               "text": f"Done in {int(time.time() - started)}s"})
         emit({"type": "answer", "text": answer})
-        emit({"type": "references", "references": [
-            {"id": int(pid), "title": e.get("title", pid)}
-            for pid, e in ready.items()
-        ]})
+        refs = []
+        for pid, e in ready.items():
+            title = e.get("title", pid)
+            if cited_pages:
+                title += ", p. " + ", ".join(str(p) for p in cited_pages)
+            refs.append({"id": int(pid), "title": title,
+                         "pages": cited_pages})
+        emit({"type": "references", "references": refs})
 
 
 def main() -> None:
