@@ -99,8 +99,39 @@ def build_tree(pdf_path: Path) -> str:
 
 
 _CITE_RE = re.compile(
-    r"<cite\s[^<>]*?\bpage=[\"']?(\d+)[^<>]*?(?:/>|>(?:[^<>]*)</cite>)"
-    r"|<doc=[^;<>]+;page=(\d+)(?:;block(?:_id)?=[^;<>]+)?>")
+    r"<cite\b[^<>]*?(?:/>|>(?:[^<>]*?</cite>)?)"
+    r"|<doc=[^<>]*?>"
+    r"|</cite>",
+    re.IGNORECASE)
+# Plain-text fallback: MiniCPM sometimes writes "(page 10)" or
+# "(pages 13, 14)" instead of a cite tag. Sources still need the page.
+_PAGE_REF_RE = re.compile(
+    r"\(\s*(?:pages?|pp?\.)\s*(\d+(?:\s*(?:[-–,]|and)\s*\d+)*)\s*\)",
+    re.IGNORECASE)
+
+
+def clean_citations(answer: str) -> tuple[str, list[int]]:
+    """Strip every citation form the model emits; return (clean, pages).
+
+    Handles closed, self-closing, and unclosed <cite ...> tags (the
+    unclosed form leaked raw tags into answers), the legacy
+    <doc=...;page=...> form, stray </cite>/<answer> tags, and plain
+    "(page N)" refs, whose pages are recovered for Sources."""
+    pages = {int(p) for p in
+             re.findall(r"\bpage=[\"']?(\d+)", answer, re.IGNORECASE)}
+    for group in _PAGE_REF_RE.findall(answer):
+        pages.update(int(p) for p in re.findall(r"\d+", group))
+    blocks = re.findall(r'block(?:_id)?=["\']?([^"\'\s/>;]+)', answer)
+    boxes = re.findall(r'box=["\']([0-9.,]+)["\']', answer)
+    if blocks or boxes:
+        print(f"[pageindex] citation blocks={blocks} boxes={boxes}",
+              flush=True)
+    clean = _CITE_RE.sub("", answer)
+    clean = _PAGE_REF_RE.sub("", clean)
+    clean = re.sub(r"</?answer>", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"[ \t]{2,}", " ", clean)
+    clean = re.sub(r" +([.,;:])", r"\1", clean)
+    return clean.strip(), sorted(pages)
 
 
 def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
@@ -110,15 +141,7 @@ def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
     if not isinstance(answer, str):
         answer = "".join(c if isinstance(c, str) else str(c)
                          for c in answer)
-    pages = sorted({int(a or b) for a, b in _CITE_RE.findall(answer)})
-    blocks = re.findall(r'block(?:_id)?=["\']?([^"\'\s/>;]+)', answer)
-    boxes = re.findall(r'box=["\']([0-9.,]+)["\']', answer)
-    if blocks or boxes:
-        print(f"[pageindex] citation blocks={blocks} boxes={boxes}",
-              flush=True)
-    clean = _CITE_RE.sub("", answer)
-    clean = re.sub(r"</?answer>", "", clean).strip()
-    return clean, pages
+    return clean_citations(answer)
 
 
 def highlight_candidates(answer: str) -> list[str]:
