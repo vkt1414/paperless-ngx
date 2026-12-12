@@ -1,0 +1,12 @@
+# Optional native llama-server on the Mac. Link as compose.override.yaml.
+services:
+  llama:
+    profiles: [container-llama]
+  webserver:
+    environment:
+      PAPERLESS_AI_LLM_ENDPOINT: http://host.docker.internal:18939/v1
+  pageindex:
+    depends_on: !override
+      webserver: {condition: service_healthy}
+    environment:
+      LLAMA_BASE_URL: http://host.docker.internal:18939/v1

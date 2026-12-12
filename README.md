@@ -19,6 +19,17 @@ This single-user setup binds to loopback. Keep the password private and in sync 
 
 Allow time for the first build and model downloads. The root stack runs MiniCPM5-2B Q8 via llama.cpp on CPU, including on Apple Silicon. It does not use Metal. Allow 8 GB of Docker memory. Select English (US) for the custom reader. Indexing continues after import and can take several minutes. Use `docker compose logs -f pageindex` to follow progress. After pulling code changes, run `docker compose up -d --build`.
 
+### Optional Apple Silicon acceleration
+
+Use Compose 2.24.4 or later and a Docker runtime that supports reaching the Mac via `host.docker.internal`. Install llama.cpp with `brew install llama.cpp`. In a fresh checkout, link the override once and start the native Metal server in a separate terminal.
+
+```sh
+ln -s compose.metal.yaml compose.override.yaml
+llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --alias library --host 127.0.0.1 --port 18939 -c 16384 -np 1 --jinja --device MTL0 -ngl 99
+```
+
+Wait for the model to load, then run `docker compose up -d` in the repository. If switching from CPU, first run `docker compose down` before linking the override. This keeps named volumes. Paperless and PageIndex use the native server. PaddleOCR stays on CPU. Stop the app with `docker compose down` and stop the native server with Ctrl+C in its terminal. Remove the override symlink to return to CPU mode.
+
 For the NVIDIA deployment see [docker/pageindex](docker/pageindex/).
 
 [![ci](https://github.com/paperless-ngx/paperless-ngx/workflows/ci/badge.svg)](https://github.com/paperless-ngx/paperless-ngx/actions)
