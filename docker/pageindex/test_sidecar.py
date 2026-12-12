@@ -171,3 +171,14 @@ def test_explicit_prose_attribution(client, library):
     assert not app.resolve_answer(client, answer, library)[1]
     for invalid in ("See page 2.", "From page 3 of this file.", "Page 1. " + answer):
         assert not app.resolve_answer(client, invalid, ready)[1]
+
+
+def test_pageindex_box_precedes_local_matching(client, library):
+    tag = '<cite doc="1.pdf" page="1" box="0.1,0.2,0.7,0.4"/>'
+    _, refs = app.resolve_answer(client, "8 h " + tag, library)
+    assert refs[0]["highlights"] == [{"page": 1, "box": [0.1, 0.2, 0.7, 0.4]}]
+    client.get_citations = Mock(return_value=[
+        {"doc_id": "pi-1", "page": 1, "box": [0, 0, 2, 1]},
+    ])
+    _, refs = app.resolve_answer(client, "8 h " + tag, library)
+    assert refs[0]["highlights"][0]["text"] == "8 h"

@@ -118,6 +118,7 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
     separate so values from other claims cannot produce highlights here."""
     ids = [e["pageindex_doc_id"] for e in ready.values()]
     evidence = {}
+    native = {}
     previous = 0
     claim = ""
     markers = re.compile(f"{_CITE_RE.pattern}|{_PAGE_REF_RE.pattern}", re.I)
@@ -147,7 +148,16 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
             page = cite["page"]
             if not 1 <= page <= (ready[pid].get("page_count") or 0):
                 continue
-            evidence.setdefault(pid, {}).setdefault(page, []).append(claim)
+            snippets = evidence.setdefault(pid, {}).setdefault(page, [])
+            box = cite.get("box")
+            if (isinstance(box, (list, tuple)) and len(box) == 4
+                    and all(type(v) in (int, float) for v in box)
+                    and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+                regions = native.setdefault((pid, page), [])
+                if box not in regions:
+                    regions.append(box)
+            else:
+                snippets.append(claim)
 
     # A single trailing citation often covers a whole list. Only widen the
     # search when there is one document, one page and no competing markers.
@@ -171,6 +181,10 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
     for pid, claims in evidence.items():
         boxes = []
         for page, snippets in claims.items():
+            boxes.extend({"page": page, "box": region}
+                         for region in native.get((pid, page), []))
+            if not snippets:
+                continue
             context = "\n".join(snippets)
             boxes.extend(find_boxes(int(pid), [page], context,
                                     prose=clean if single else context))
