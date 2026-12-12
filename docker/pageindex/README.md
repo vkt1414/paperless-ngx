@@ -4,7 +4,7 @@ Opt-in PageIndex chat engine for Paperless-ngx. Design goals, in order:
 
 1. **Seamless UX.** Same top-right chat in the Paperless UI. No second app,
    no second login, nothing new to learn.
-2. **Maintainable against both upstreams.** Paperless stays a stock image;
+2. **Maintainable against both upstreams.** Build Paperless from this fork.
    PageIndex is a pinned pip dependency. Updates on either side should be
    a version bump plus the eval, not a merge fight.
 3. **Visible status.** Indexing progress and "working on a response" state
@@ -16,7 +16,7 @@ Opt-in PageIndex chat engine for Paperless-ngx. Design goals, in order:
 ## Architecture
 
 ```
-Paperless UI --chat--> Paperless (stock image + tiny routing patch)
+Paperless UI --chat--> Paperless (fork UI + chat routing)
                               |  PAPERLESS_AI_CHAT_ENGINE=pageindex
                               v
                        pageindex sidecar (this folder)
@@ -57,7 +57,7 @@ Paperless UI --chat--> Paperless (stock image + tiny routing patch)
   If a document is still indexing, the status event says so with progress
   instead of hanging.
 - The Paperless patch forwards status events as streamed chat text, so the
-  user sees the engine working, with real section names when available.
+  user sees the engine working, with elapsed time.
 
 ## Why
 
@@ -72,26 +72,48 @@ gate is beating the baseline on the same 10 questions.
 ## Run
 
 ```bash
-cp compose.override.example.yaml compose.override.yaml  # adjust env
-docker compose up -d pageindex
-curl localhost:8899/health
-curl localhost:8899/status
+# From docker/pageindex with PAPERLESS_SECRET_KEY and
+# PAPERLESS_ADMIN_PASSWORD set in .env. Default llama service requires NVIDIA.
+docker compose up -d --build
+docker compose exec pageindex python -c 'import httpx; print(httpx.get("http://localhost:8899/status").json())'
 ```
+
+Keep the sidecar on a trusted internal network. It relies on Paperless for
+authorization. Never publish its API directly. The standalone stack logs in
+with the configured trial account. For an existing stack, use the example
+override from the repository root with a scoped API token.
 
 Environment:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PAPERLESS_URL` | `http://webserver:8000` | Paperless base URL |
-| `PAPERLESS_TOKEN` | (required) | Paperless API token |
+| `PAPERLESS_TOKEN` | or username/password | Paperless API token |
 | `LLAMA_BASE_URL` | `http://llama:8080/v1` | OpenAI-compatible LLM endpoint |
 | `PAGEINDEX_STORE` | `/data` | Trees + registry volume |
 | `POLL_SECONDS` | `30` | Paperless poll interval |
 | `PORT` | `8899` | Sidecar HTTP port |
 
-## Status of this branch
+## Evidence and indexing
 
-Step 1 (this commit): sidecar skeleton with polling, tree building, status,
-and streaming chat, plus spec. Step 2: eval the sidecar standalone on the
-same 10 HCV questions. Step 3, only if it beats baseline: the Paperless
-routing patch behind `PAPERLESS_AI_CHAT_ENGINE`, with tests.
+Click a source title for the first cited page or select an individual page.
+Local PageIndex supplies page references. Boxes are conservative text matches
+for short quotes and values on the cited page. Ambiguous matches leave a
+page link only. A match alone does not establish that a claim is correct.
+Page-only citations without a document name are accepted for one source only.
+
+The first poll rebuilds older registry entries without a modification timestamp.
+After a change, the sidecar downloads the PDF and compares its SHA-256 digest
+before rebuilding. Interrupted jobs restart on the next poll. Removing a
+document from Paperless removes it from the active registry on the next full
+poll. Old PDF copies and superseded SDK trees may remain on the data volume.
+Protect that volume as you would the document library.
+
+Run offline regression tests from this directory in a virtual environment.
+
+```bash
+python -m pip install -r requirements.txt pytest
+python -m pytest -c /dev/null -q test_sidecar.py
+```
+
+The ten-question comparison above still requires a live model run.

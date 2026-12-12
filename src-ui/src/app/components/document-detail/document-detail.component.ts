@@ -1,7 +1,9 @@
+import { CitationNavigation } from 'src/app/services/chat.service'
 import { AsyncPipe, NgTemplateOutlet } from '@angular/common'
 import { HttpClient, HttpResponse } from '@angular/common/http'
 import {
   Component,
+  effect,
   inject,
   OnDestroy,
   OnInit,
@@ -638,12 +640,7 @@ export class DocumentDetailComponent
             return
           }
           this.documentId.set(doc.id)
-          try {
-            const raw = localStorage.getItem(`paperless-chat-highlights-${doc.id}`)
-            const highlights = raw ? JSON.parse(raw) : []
-            this.chatHighlights.set(highlights)
-            if (highlights.length) this.previewCurrentPage.set(highlights[0].page)
-          } catch { this.chatHighlights.set([]) }
+          this.chatHighlights.set([])
           this.documentDetailsLoaded.set(true)
           this.suggestions.set(null)
           this.suggestionSourceOverride.set(null)
@@ -814,16 +811,16 @@ export class DocumentDetailComponent
     this.toastService.showInfo($localize`Document reloaded.`)
   }
 
-  private readonly onChatHighlights = (event: Event) => {
-    const detail = (event as CustomEvent).detail
-    if (detail?.id === this.documentId() && detail.highlights?.length) {
-      this.chatHighlights.set(detail.highlights)
-      this.previewCurrentPage.set(detail.highlights[0].page)
-    }
-  }
+  private citations = inject(CitationNavigation)
+  readonly followCitation = effect(() => {
+    const target = this.citations.pending()
+    if (!target || target.reference.id !== this.documentId()) return
+    this.chatHighlights.set(target.reference.highlights ?? [])
+    if (target.page) this.previewCurrentPage.set(target.page)
+    this.citations.pending.set(null)
+  })
 
   ngOnInit(): void {
-    window.addEventListener('paperless-chat-highlights', this.onChatHighlights)
     this.setZoom(
       this.settings.get(SETTINGS_KEYS.PDF_VIEWER_ZOOM_SETTING) as PdfZoomScale
     )

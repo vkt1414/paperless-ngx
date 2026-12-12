@@ -53,6 +53,12 @@
                   <a class="reference-link d-flex align-items-center lh-sm text-primary text-decoration-none py-1" [routerLink]="['/documents', reference.id]" [title]="reference.title" (click)="storeHighlights(reference)">
                     <pngx-bs-icon width="0.8em" height="0.8em" name="file-text" class="me-2 flex-shrink-0"></pngx-bs-icon><span class="text-truncate">{{ reference.title }}</span>
                   </a>
+                  @for (page of reference.pages; track page) {
+                    <a class="badge rounded-pill bg-body-secondary text-primary me-1"
+                       [routerLink]="['/documents', reference.id]"
+                       (click)="storeHighlights(reference, page)"
+                       [attr.aria-label]="reference.title + ', page ' + page">p. {{ page }}</a>
+                  }
                 }
               </div>
             }

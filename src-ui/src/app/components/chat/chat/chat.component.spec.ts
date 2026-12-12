@@ -8,6 +8,7 @@ import { Subject } from 'rxjs'
 import {
   CHAT_METADATA_DELIMITER,
   ChatService,
+  CitationNavigation,
 } from 'src/app/services/chat.service'
 import { ChatComponent } from './chat.component'
 
@@ -138,6 +139,23 @@ describe('ChatComponent', () => {
     const link = fixture.nativeElement.querySelector('.chat-references a')
     expect(link.textContent).toContain('Bread Recipe')
     expect(link.getAttribute('href')).toContain('/documents/42')
+  })
+
+  it('selects a cited page even without text boxes', () => {
+    component.input.set('Hello')
+    component.sendMessage()
+    const reference = { id: 42, title: 'Report', pages: [2, 8] }
+    mockStream$.next(
+      'Answer' + CHAT_METADATA_DELIMITER + JSON.stringify({ references: [reference] })
+    )
+    mockStream$.complete()
+    jest.advanceTimersByTime(1000)
+    fixture.detectChanges()
+    const links = fixture.nativeElement.querySelectorAll('.chat-references a')
+    expect(links[2].textContent).toContain('p. 8')
+    jest.spyOn(router, 'navigateByUrl').mockResolvedValue(true)
+    links[2].click()
+    expect(TestBed.inject(CitationNavigation).pending()).toEqual({ reference, page: 8 })
   })
 
   it('should remove delimiter fragments that were already streamed', () => {

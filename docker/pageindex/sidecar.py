@@ -13,6 +13,7 @@ Endpoints:
        -> NDJSON stream: status events, answer, references
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -54,7 +55,9 @@ def load_registry() -> dict:
 
 def save_registry() -> None:
     STORE.mkdir(parents=True, exist_ok=True)
-    REGISTRY_PATH.write_text(json.dumps(_registry, indent=2))
+    tmp = REGISTRY_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_registry, indent=2))
+    tmp.replace(REGISTRY_PATH)
 
 
 def set_status(paperless_id: int, **fields) -> None:
@@ -72,13 +75,13 @@ def _model() -> str:
     which needs an explicit openai/ provider prefix."""
     global _model_id
     if _model_id:
-        return _model_id
+        return _model_id if _model_id.startswith("openai/") else f"openai/{_model_id}"
     try:
         r = httpx.get(LLAMA_BASE_URL + "/models", timeout=10)
         r.raise_for_status()
         _model_id = r.json()["data"][0]["id"]
     except Exception:
-        _model_id = "default"
+        return "openai/default"
     return _model_id if _model_id.startswith("openai/") else f"openai/{_model_id}"
 
 
@@ -110,52 +113,82 @@ _PAGE_REF_RE = re.compile(
     re.IGNORECASE)
 
 
-def clean_citations(answer: str) -> tuple[str, list[int]]:
-    """Strip every citation form the model emits; return (clean, pages).
+def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
+    """Resolve each tag within the caller's scope. Keep the adjacent claim
+    separate so values from other claims cannot produce highlights here."""
+    ids = [e["pageindex_doc_id"] for e in ready.values()]
+    evidence = {}
+    previous = 0
+    claim = ""
+    markers = re.compile(f"{_CITE_RE.pattern}|{_PAGE_REF_RE.pattern}", re.I)
+    for marker in markers.finditer(answer):
+        before = answer[previous:marker.start()].strip()
+        previous = marker.end()
+        if before.strip(" ,;."):
+            claim = re.split(r"\n|(?<=[.!?])\s+", before)[-1]
+        tag = marker.group()
+        plain = _PAGE_REF_RE.fullmatch(tag)
+        if plain:
+            pages = re.findall(r"\d+", plain[1])
+        elif re.match(r"<cite\b", tag, re.I) and not re.search(r"\bdoc\s*=", tag, re.I):
+            pages = re.findall(r"""\bpage=["']?(\d+)""", tag, re.I)
+        else:
+            pages = []
+        if pages:
+            cites = [{"doc_id": ids[0], "page": int(n)} for n in pages] if len(ids) == 1 else []
+        else:
+            cites = client.get_citations(tag, doc_id=ids)
+        for cite in cites:
+            matches = [pid for pid, e in ready.items()
+                       if e["pageindex_doc_id"] == cite.get("doc_id")]
+            if len(matches) != 1:
+                continue
+            pid = matches[0]
+            page = cite["page"]
+            if not 1 <= page <= (ready[pid].get("page_count") or 0):
+                continue
+            evidence.setdefault(pid, {}).setdefault(page, []).append(claim)
 
-    Handles closed, self-closing, and unclosed <cite ...> tags (the
-    unclosed form leaked raw tags into answers), the legacy
-    <doc=...;page=...> form, stray </cite>/<answer> tags, and plain
-    "(page N)" refs, whose pages are recovered for Sources."""
-    pages = {int(p) for p in
-             re.findall(r"\bpage=[\"']?(\d+)", answer, re.IGNORECASE)}
-    for group in _PAGE_REF_RE.findall(answer):
-        pages.update(int(p) for p in re.findall(r"\d+", group))
-    blocks = re.findall(r'block(?:_id)?=["\']?([^"\'\s/>;]+)', answer)
-    boxes = re.findall(r'box=["\']([0-9.,]+)["\']', answer)
-    if blocks or boxes:
-        print(f"[pageindex] citation blocks={blocks} boxes={boxes}",
-              flush=True)
-    clean = _CITE_RE.sub("", answer)
-    clean = _PAGE_REF_RE.sub("", clean)
-    clean = re.sub(r"</?answer>", "", clean, flags=re.IGNORECASE)
+    refs = []
+    for pid, claims in evidence.items():
+        boxes = []
+        for page, snippets in claims.items():
+            boxes.extend(find_boxes(int(pid), [page], " ".join(snippets)))
+        refs.append({"id": int(pid), "title": ready[pid]["title"],
+                     "pages": list(claims), "highlights": boxes})
+    clean = markers.sub("", answer)
+    clean = re.sub(r"</?answer>", "", clean, flags=re.I)
     clean = re.sub(r"[ \t]{2,}", " ", clean)
-    clean = re.sub(r" +([.,;:])", r"\1", clean)
-    return clean.strip(), sorted(pages)
+    return re.sub(r" +([.,;:])", r"\1", clean).strip(), refs
 
 
-def ask(question: str, pageindex_doc_ids: list[str]) -> tuple[str, list[int]]:
-    """Chat with citations; returns (clean answer, cited pages)."""
-    answer = _client().chat(question, doc_id=pageindex_doc_ids,
-                            citations=True)
+def ask(question: str, ready: dict) -> tuple[str, list[dict]]:
+    client = _client()
+    ids = [e["pageindex_doc_id"] for e in ready.values()]
+    answer = client.chat(
+        question, doc_id=ids, citations=True,
+        instructions="Place a citation immediately after each supported claim. "
+                     "Where possible, include a short exact phrase in double quotes "
+                     "before its citation. Preserve numbers and units verbatim.",
+    )
     if not isinstance(answer, str):
-        answer = "".join(c if isinstance(c, str) else str(c)
-                         for c in answer)
-    return clean_citations(answer)
+        answer = "".join(map(str, answer))
+    return resolve_answer(client, answer, ready)
 
 
 def highlight_candidates(answer: str) -> list[str]:
     """Values worth boxing, best first. Unit-bearing and catalog-code
     values win; bare integers (assay names like 6800) and bare percents
     (95% CI boilerplate) are noise and only used if nothing better."""
-    units = r"(?:IU/mL|hours?|days?|weeks?|months?|µL|mL|L|°C)"
+    units = r"(?:IU/mL|hours?|hrs?|h|days?|weeks?|months?|µL|mL|L|°C)"
     num = r"\d[\d,.]*(?:[eE][+-]?\d+)?"
-    strong = re.findall(rf"{num}\s?{units}|\d{{9,}}", answer)
+    strong = re.findall(rf"{num}\s?{units}\b|\d{{9,}}", answer)
     decimals = [d for d in re.findall(r"\d+\.\d+", answer)
                 if not any(d in s for s in strong)]
     weak = re.findall(r"\d[\d,.]*\s?%", answer)
     out = []
-    for cand in strong + decimals:
+    quotes = re.findall(r'["“]([^"”\n]{8,160})["”]', answer)
+    for cand in quotes + strong + decimals:
         cand = cand.strip()
         if len(cand) >= 3 and cand not in out:
             out.append(cand)
@@ -173,22 +206,35 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
     if not pdf.exists() or not pages:
         return []
     try:
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF
     except ImportError:
         return []
     cands = highlight_candidates(answer)
     out = []
-    doc = fitz.open(pdf)
-    for page_no in pages:
-        if not 1 <= page_no <= len(doc):
-            continue
-        page = doc[page_no - 1]
-        w, h = page.rect.width, page.rect.height
-        for cand in cands:
-            for rect in page.search_for(cand)[:2]:
-                out.append({"page": page_no, "text": cand,
-                            "box": [round(rect.x0 / w, 4), round(rect.y0 / h, 4),
-                                    round(rect.x1 / w, 4), round(rect.y1 / h, 4)]})
+    with fitz.open(pdf) as doc:
+        for page_no in pages:
+            if not 1 <= page_no <= len(doc):
+                continue
+            page = doc[page_no - 1]
+            w, h = page.rect.width, page.rect.height
+            words = page.get_text("words", sort=True)
+            for cand in cands:
+                # Match complete tokens, never "8 h" inside "48 h".
+                parts = cand.split()
+                hits = []
+                for i, word in enumerate(words):
+                    span = words[i:i + len(parts)]
+                    if [v[4].strip(".,;:()[]") for v in span] != parts:
+                        continue
+                    if span[-1][5:7] != word[5:7]:
+                        continue
+                    rect = fitz.Rect(word[:4]) | fitz.Rect(span[-1][:4])
+                    hits.append((rect * page.rotation_matrix) & page.rect)
+                if len(hits) == 1 and not hits[0].is_empty:
+                    rect = hits[0]
+                    out.append({"page": page_no, "text": cand,
+                                "box": [round(v / scale, 5) for v, scale in
+                                        zip(rect, (w, h, w, h))]})
     return out[:20]
 
 
@@ -201,7 +247,7 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
 
 def pdf_page_count(pdf: Path) -> int | None:
     try:
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF
         with fitz.open(pdf) as doc:
             return len(doc)
     except Exception:
@@ -220,7 +266,7 @@ def backfill_page_counts() -> None:
 
 def learned_seconds_per_page() -> float | None:
     pages = seconds = 0.0
-    for entry in _registry.values():
+    for entry in _registry.copy().values():
         if entry.get("state") == "ready" and entry.get("page_count") \
                 and entry.get("build_seconds"):
             pages += entry["page_count"]
@@ -274,6 +320,7 @@ def _paperless() -> httpx.Client:
 def index_document(doc: dict) -> None:
     pid = doc["id"]
     title = doc.get("title") or f"document-{pid}"
+    previous = _registry[str(pid)]
     set_status(pid, title=title, state="indexing", started_at=time.time())
     try:
         with _paperless() as client:
@@ -281,14 +328,23 @@ def index_document(doc: dict) -> None:
             r.raise_for_status()
             pdf = STORE / "pdfs" / f"{pid}.pdf"
             pdf.parent.mkdir(parents=True, exist_ok=True)
-            pdf.write_bytes(r.content)
+            digest = hashlib.sha256(r.content).hexdigest()
+            tmp = pdf.with_suffix(".tmp")
+            tmp.write_bytes(r.content)
+            tmp.replace(pdf)
+            if digest == previous.get("digest") and previous.get("pageindex_doc_id"):
+                set_status(pid, state="ready", modified=doc["modified"], error=None)
+                return
         count = pdf_page_count(pdf)
-        if count:
-            set_status(pid, page_count=count)
+        if not count:
+            raise ValueError("Unreadable PDF")
+        set_status(pid, page_count=count)
         doc_id = build_tree(pdf)
         set_status(
             pid,
             state="ready",
+            modified=doc["modified"],
+            digest=digest,
             pageindex_doc_id=doc_id,
             build_seconds=round(time.time() - _registry[str(pid)]["started_at"], 1),
             error=None,
@@ -299,21 +355,43 @@ def index_document(doc: dict) -> None:
         set_status(pid, state="failed", error=str(e)[:500])
 
 
+def poll_once():
+    docs = {}
+    with _paperless() as client:
+        page = 1
+        while True:
+            r = client.get("/api/documents/", params={
+                "page_size": 100, "page": page, "ordering": "id",
+                "fields": "id,title,modified",
+            })
+            r.raise_for_status()
+            data = r.json()
+            docs.update({str(d["id"]): d for d in data["results"]})
+            if not data.get("next"):
+                break
+            page += 1
+
+    # Invalidate every stale entry before starting any slow tree build.
+    with _lock:
+        for pid in list(_registry):
+            if pid not in docs:
+                del _registry[pid]
+        for pid, doc in docs.items():
+            entry = _registry.get(pid, {})
+            if entry.get("state") != "ready" or entry.get("modified") != doc["modified"]:
+                _registry[pid] = {**entry, "state": "queued", "title": doc["title"]}
+        save_registry()
+    for pid, doc in docs.items():
+        if _registry[pid]["state"] == "queued":
+            index_document(doc)
+
+
 def poll_loop() -> None:
     load_registry()
     backfill_page_counts()
     while True:
         try:
-            with _paperless() as client:
-                r = client.get("/api/documents/", params={"page_size": 100})
-                r.raise_for_status()
-                docs = r.json().get("results", [])
-            for doc in docs:
-                entry = _registry.get(str(doc["id"]), {})
-                if entry.get("state") in ("ready", "indexing"):
-                    continue
-                # Sequential on purpose: one tiny local model, no stampede.
-                index_document(doc)
+            poll_once()
         except Exception:
             traceback.print_exc()
         time.sleep(POLL_SECONDS)
@@ -337,7 +415,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._json({"ok": True})
         elif self.path == "/status":
-            self._json({pid: progress(e) for pid, e in _registry.items()})
+            with _lock:
+                status = {pid: progress(e) for pid, e in _registry.items()}
+            self._json(status)
         elif self.path.startswith("/status/"):
             pid = self.path.rsplit("/", 1)[-1]
             entry = _registry.get(pid)
@@ -356,11 +436,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._json({"error": "bad json"}, 400)
             return
+        wanted = payload.get("document_ids") if isinstance(payload, dict) else None
+        if not isinstance(wanted, list) or not wanted or any(
+            type(i) is not int or i <= 0 for i in wanted
+        ):
+            self._json({"error": "Explicit document IDs required"}, 400)
+            return
         question = payload.get("q", "")
-        wanted = [str(i) for i in payload.get("document_ids", [])]
-        entries = {pid: _registry[pid] for pid in wanted if pid in _registry}
-        if not wanted:  # whole library
-            entries = dict(_registry)
+        with _lock:
+            entries = {str(i): _registry.get(str(i), {"state": "queued"}).copy()
+                       for i in wanted}
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
@@ -379,24 +464,20 @@ class Handler(BaseHTTPRequestHandler):
                   "text": "No indexed documents yet. Indexing is in progress, "
                           "check /status and try again shortly."})
             return
-        # Codex-style working indicator: rotating status + elapsed timer,
+        # Codex-style working indicator: elapsed timer,
         # heartbeat every 5s while the model works in a thread.
         import queue as _queue
-        verbs = ["Searching document sections", "Reading relevant pages",
-                 "Checking tables and values", "Composing answer"]
+
         result: _queue.Queue = _queue.Queue()
 
         def _work():
             try:
-                result.put(("ok", ask(
-                    question,
-                    [e["pageindex_doc_id"] for e in ready.values()])))
+                result.put(("ok", ask(question, ready)))
             except Exception as e:  # noqa: BLE001
                 result.put(("err", e))
 
         threading.Thread(target=_work, daemon=True).start()
         started = time.time()
-        tick = 0
         while True:
             try:
                 kind, value = result.get(timeout=5)
@@ -404,26 +485,22 @@ class Handler(BaseHTTPRequestHandler):
             except _queue.Empty:
                 elapsed = int(time.time() - started)
                 emit({"type": "status",
-                      "text": f"{verbs[min(tick, len(verbs) - 1)]}... "
+                      "text": f"Waiting for PageIndex... "
                               f"({elapsed}s)"})
-                tick += 1
         if kind == "err":
-            traceback.print_exc()
-            emit({"type": "answer", "text": f"PageIndex chat failed: {value}"})
+            traceback.print_exception(value)
+            emit({"type": "error", "text": "PageIndex chat failed."})
             return
-        answer, cited_pages = value
-        emit({"type": "status",
-              "text": f"Done in {int(time.time() - started)}s"})
+        answer, refs = value
+        with _lock:
+            changed = any(_registry.get(pid) != entry for pid, entry in ready.items())
+        if changed:
+            emit({"type": "answer", "text": "Documents changed. Please retry."})
+            return
+        emit({"type": "status", "text": f"Done in {int(time.time() - started)}s"})
+        if pending:
+            answer += f"\n\n_{len(pending)} document(s) were unavailable for this answer._"
         emit({"type": "answer", "text": answer})
-        refs = []
-        for pid, e in ready.items():
-            title = e.get("title", pid)
-            if cited_pages:
-                title += ", p. " + ", ".join(str(p) for p in cited_pages)
-            refs.append({"id": int(pid), "title": title,
-                         "pages": cited_pages,
-                         "highlights": find_boxes(int(pid), cited_pages,
-                                                  answer)})
         emit({"type": "references", "references": refs})
 
 

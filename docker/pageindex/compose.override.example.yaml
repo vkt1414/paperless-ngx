@@ -1,8 +1,12 @@
-# Merge into your Paperless compose stack. Paperless itself stays stock;
-# the routing patch is enabled by PAPERLESS_AI_CHAT_ENGINE on webserver.
+# Merge into a stack built from this fork at the repository root.
 services:
   # Paperless must allow the sidecar's Host header, add to webserver env:
   #   PAPERLESS_ALLOWED_HOSTS: localhost,webserver
+  webserver:
+    build: .
+    environment:
+      PAPERLESS_AI_CHAT_ENGINE: pageindex
+      PAPERLESS_PAGEINDEX_URL: http://pageindex:8899
   pageindex:
     build: ./docker/pageindex
     restart: unless-stopped
@@ -13,8 +17,6 @@ services:
       PAGEINDEX_STORE: /data
     volumes:
       - pageindex-data:/data
-    ports:
-      - "127.0.0.1:8899:8899"
     depends_on:
       - webserver
       - llama

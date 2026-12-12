@@ -62,6 +62,24 @@ describe('PngxPdfViewerComponent', () => {
     expect((component as any).pdfViewer).toBeInstanceOf(PDFViewer)
   })
 
+  it('rotates and clears citation boxes on the selected PDF page', async () => {
+    await initComponent()
+    const page = document.createElement('div')
+    page.className = 'page'
+    page.dataset.pageNumber = '2'
+    fixture.nativeElement.querySelector('.pdfViewer').appendChild(page)
+    component.rotation = 90
+    component.highlights = [{ page: 2, box: [0.25, 0.25, 0.5, 0.5] }]
+    const changes = { highlights: new SimpleChange([], component.highlights, false) }
+    component.ngOnChanges(changes)
+    const box = page.querySelector<HTMLElement>('.chat-highlight')
+    expect(box.style.left).toBe('50%')
+    expect(box.style.top).toBe('25%')
+    component.highlights = []
+    component.ngOnChanges(changes)
+    expect(page.querySelector('.chat-highlight')).toBeNull()
+  })
+
   it('opens external links in a new tab', () => {
     const linkService = (component as any).linkService
     expect(linkService.options).toEqual(

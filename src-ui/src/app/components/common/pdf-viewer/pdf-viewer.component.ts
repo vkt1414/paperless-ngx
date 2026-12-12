@@ -149,7 +149,11 @@ export class PngxPdfViewerComponent
         `.page[data-page-number="${h.page}"]`
       ) as HTMLElement | null
       if (!pageEl || h.box?.length !== 4) continue
-      const [x0, y0, x1, y1] = h.box
+      let [x0, y0, x1, y1] = h.box
+      const rotation = ((this.rotation ?? 0) % 360 + 360) % 360
+      for (let angle = 0; angle < rotation; angle += 90) {
+        ;[x0, y0, x1, y1] = [1 - y1, x0, 1 - y0, x1]
+      }
       const div = this.document.createElement('div')
       div.className = 'chat-highlight'
       div.style.cssText =

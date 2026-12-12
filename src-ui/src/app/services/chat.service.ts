@@ -3,7 +3,7 @@ import {
   HttpDownloadProgressEvent,
   HttpEventType,
 } from '@angular/common/http'
-import { inject, Injectable } from '@angular/core'
+import { inject, Injectable, signal } from '@angular/core'
 import { filter, map, Observable } from 'rxjs'
 import { environment } from 'src/environments/environment'
 
@@ -25,6 +25,11 @@ export interface ChatReference {
   title: string
   pages?: number[]
   highlights?: ChatHighlight[]
+}
+
+@Injectable({ providedIn: 'root' })
+export class CitationNavigation {
+  readonly pending = signal<{ reference: ChatReference; page?: number } | null>(null)
 }
 
 export interface ParsedChatResponse {

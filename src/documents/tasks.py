@@ -512,10 +512,11 @@ def update_document_content_maybe_archive_file(
                         DocumentBarcode(document=document, **barcode)
                         for barcode in barcodes
                     )
-                    # metadata_etag includes modified
-                    Document.objects.filter(pk=document.pk).update(
-                        modified=timezone.now(),
-                    )
+                # Reprocessing can change the archived PDF even with barcode
+                # detection disabled. Invalidate metadata and external indexes.
+                Document.objects.filter(pk=document.pk).update(
+                    modified=timezone.now(),
+                )
 
                 if parser.get_archive_path():
                     create_source_path_directory(document.archive_path)

@@ -20,7 +20,7 @@ services:
               count: 1
               capabilities: [gpu]
   webserver:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    build: ../..
     depends_on: [broker, llama]
     ports: ["127.0.0.1:8879:8000"]
     environment:
@@ -42,8 +42,6 @@ services:
     volumes:
       - data:/usr/src/paperless/data
       - media:/usr/src/paperless/media
-      # routing patch until it ships in a built image
-      - ../../src/paperless_ai/chat.py:/usr/src/paperless/src/paperless_ai/chat.py:ro
   pageindex:
     build: .
     depends_on: [webserver, llama]
@@ -54,7 +52,6 @@ services:
       LLAMA_BASE_URL: http://llama:8080/v1
       POLL_SECONDS: "15"
     volumes: [pageindex-data:/data]
-    ports: ["127.0.0.1:8899:8899"]
 volumes:
   broker:
   data:

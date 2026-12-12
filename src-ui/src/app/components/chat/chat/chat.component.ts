@@ -16,6 +16,7 @@ import {
   ChatMessage,
   ChatReference,
   ChatService,
+  CitationNavigation,
   parseChatResponse,
 } from 'src/app/services/chat.service'
 import { pngxPopperOptions } from 'src/app/utils/popper-options'
@@ -63,20 +64,10 @@ export class ChatComponent implements OnInit {
     )
   }
 
-  public storeHighlights(reference: ChatReference): void {
-    if (reference.highlights?.length) {
-      localStorage.setItem(
-        `paperless-chat-highlights-${reference.id}`,
-        JSON.stringify(reference.highlights)
-      )
-      // Already viewing this document: routerLink will not reload it,
-      // so notify document-detail directly to jump + draw boxes.
-      window.dispatchEvent(
-        new CustomEvent('paperless-chat-highlights', {
-          detail: { id: reference.id, highlights: reference.highlights },
-        })
-      )
-    }
+  private citations = inject(CitationNavigation)
+
+  public storeHighlights(reference: ChatReference, page = reference.pages?.[0]): void {
+    this.citations.pending.set({ reference, page })
   }
 
   public expandReferences(message: ChatMessage): void {

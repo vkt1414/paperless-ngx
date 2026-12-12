@@ -133,6 +133,9 @@ async def _stream_pageindex_chat(
     doc_ids = await sync_to_async(
         lambda: list(documents.values_list("pk", flat=True)),
     )()
+    if not doc_ids:
+        yield "No accessible documents selected."
+        return
     url = os.environ.get(
         "PAPERLESS_PAGEINDEX_URL",
         "http://pageindex:8899",
