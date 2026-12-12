@@ -94,6 +94,8 @@ export function parseChatResponse(response: string): ParsedChatResponse {
   providedIn: 'root',
 })
 export class ChatService {
+  // Bounded to this app session. Never persist document excerpts in web storage.
+  readonly readerHistory = new Map<number, ChatMessage[]>()
   private http: HttpClient = inject(HttpClient)
 
   streamChat(documentId: number, prompt: string): Observable<string> {

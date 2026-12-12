@@ -1,8 +1,10 @@
+import { ChatComponent } from '../chat/chat/chat.component'
 import { CitationNavigation } from 'src/app/services/chat.service'
 import { AsyncPipe, NgTemplateOutlet } from '@angular/common'
 import { HttpClient, HttpResponse } from '@angular/common/http'
 import {
   Component,
+  HostListener,
   effect,
   inject,
   OnDestroy,
@@ -179,6 +181,7 @@ interface IncomingDocumentUpdate {
   templateUrl: './document-detail.component.html',
   styleUrls: ['./document-detail.component.scss'],
   imports: [
+    ChatComponent,
     PageHeaderComponent,
     CustomFieldsDropdownComponent,
     DocumentNotesComponent,
@@ -378,8 +381,75 @@ export class DocumentDetailComponent
     this.titleSubject.next(event.target?.value)
   }
 
+  readonly wideScreen = signal(window.innerWidth >= 992)
+  readonly preferReading = signal(localStorage.getItem('pngx.reader') !== 'edit')
+  readonly chatWidth = signal(this.boundWidth(Number(localStorage.getItem('pngx.chatWidth')) || 33))
+  readonly chatOpen = signal(localStorage.getItem('pngx.chatOpen') !== 'false')
+
+  get canRead(): boolean {
+    return this.wideScreen() && this.aiEnabled && !!this.documentId() &&
+      this.archiveContentRenderType === ContentRenderType.PDF &&
+      !this.getSelectedNonLatestVersionId()
+  }
+
+  get reading(): boolean {
+    return this.canRead && this.preferReading() &&
+      (!this.activeNavID() || this.activeNavID() === DocumentDetailNavIDs.Details)
+  }
+
+  @HostListener('window:resize')
+  onReaderResize(): void {
+    this.wideScreen.set(window.innerWidth >= 992)
+  }
+
+  toggleReader(): void {
+    const open = !this.reading
+    this.preferReading.set(open)
+    localStorage.setItem('pngx.reader', open ? 'read' : 'edit')
+    if (open && this.activeNavID() !== DocumentDetailNavIDs.Details) {
+      this.nav.select(DocumentDetailNavIDs.Details)
+    }
+  }
+
+  toggleReaderChat(): void {
+    this.chatOpen.update(value => !value)
+    localStorage.setItem('pngx.chatOpen', String(this.chatOpen()))
+  }
+
+  private boundWidth(value: number): number {
+    return Math.max(25, Math.min(55, value))
+  }
+
+  startResize(event: PointerEvent): void {
+    if (event.button !== 0) return
+    const handle = event.currentTarget as HTMLElement
+    handle.setPointerCapture(event.pointerId)
+    handle.focus()
+  }
+
+  moveDivider(event: PointerEvent): void {
+    const handle = event.currentTarget as HTMLElement
+    if (!handle.hasPointerCapture(event.pointerId)) return
+    const bounds = handle.parentElement.getBoundingClientRect()
+    this.chatWidth.set(this.boundWidth(100 * (bounds.right - event.clientX) / bounds.width))
+  }
+
+  saveWidth(): void {
+    localStorage.setItem('pngx.chatWidth', String(this.chatWidth()))
+  }
+
+  stepDivider(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const width = event.key === 'Home' ? 25 : event.key === 'End' ? 55 :
+      this.chatWidth() + (event.key === 'ArrowLeft' ? 2 : -2)
+    this.chatWidth.set(this.boundWidth(width))
+    this.saveWidth()
+  }
+
   get useNativePdfViewer(): boolean {
-    return this.useNativePdfViewerSetting()
+    return !this.reading && this.useNativePdfViewerSetting()
   }
 
   get isMobile(): boolean {

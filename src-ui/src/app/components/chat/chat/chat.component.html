@@ -1,9 +1,19 @@
+@if (readerId) {
+  <section class="reader-chat">
+    <ng-container *ngTemplateOutlet="conversation"></ng-container>
+  </section>
+} @else {
 
 <li ngbDropdown class="nav-item" display="dynamic" placement="bottom-end" [popperOptions]="popperOptions" (openChange)="onOpenChange($event)">
   <button class="btn navbar-action border-0" id="chatDropdown" ngbDropdownToggle aria-label="Chat" i18n-aria-label>
     <pngx-bs-icon width="1.3em" height="1.3em" name="chatSquareDots"></pngx-bs-icon>
   </button>
   <div ngbDropdownMenu class="dropdown-menu-end shadow p-0 overflow-hidden" aria-labelledby="chatDropdown">
+    <ng-container *ngTemplateOutlet="conversation"></ng-container>
+  </div>
+</li>
+}
+<ng-template #conversation>
     <div class="d-flex align-items-center border-bottom px-3 py-2">
       <pngx-bs-icon width="1em" height="1em" name="stars" class="text-primary me-2"></pngx-bs-icon>
       <span class="fw-semibold">
@@ -20,9 +30,19 @@
       }
     </div>
 
-    <div class="chat-messages px-2">
+    <div #log class="chat-messages px-2">
       @if (!messages().length) {
+        @if (readerId) {
+          <div class="px-3 pt-4">
+            <h5 i18n>Explore this document</h5>
+            <p class="text-body-secondary small" i18n>Choose a question or write your own. Select a cited page to see it beside the conversation.</p>
+            @for (prompt of ['Summarize the main points with page citations.', 'List the main sections and their page numbers.', 'Quote the opening heading and cite its page.']; track prompt) {
+              <button type="button" class="btn btn-sm btn-outline-secondary text-start w-100 mb-2 p-2" (click)="input.set(prompt); chatInput.focus()">{{ prompt }}</button>
+            }
+          </div>
+        } @else {
         <p class="text-muted text-center py-4 px-3 mb-0" i18n>Answers come from your documents, with links to their sources.</p>
+        }
       }
       @for (message of messages(); track message) {
         <div class="message d-flex flex-row" [class.justify-content-end]="message.role === 'user'" [class.mt-3]="message.role === 'user' && !$first">
@@ -69,11 +89,11 @@
     </div>
 
     <form class="chat-input border-top p-2">
-      <label class="visually-hidden" for="chatInput" i18n>Message</label>
+      <label class="visually-hidden" [attr.for]="readerId ? 'readerChatInput' : 'chatInput'" i18n>Message</label>
       <div class="input-group">
         <input
           #chatInput
-          id="chatInput"
+          [id]="readerId ? 'readerChatInput' : 'chatInput'"
           class="form-control" name="chatInput" type="text"
             [placeholder]="placeholder"
             [disabled]="loading()"
@@ -92,5 +112,4 @@
         }
       </div>
     </form>
-  </div>
-</li>
+</ng-template>

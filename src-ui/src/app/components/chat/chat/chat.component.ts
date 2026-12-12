@@ -1,7 +1,10 @@
+import { NgTemplateOutlet } from '@angular/common'
 import {
   Component,
   ElementRef,
   inject,
+  Input,
+  OnDestroy,
   OnInit,
   signal,
   ViewChild,
@@ -30,6 +33,7 @@ const TYPEWRITER_INTERVAL_MS = 16
   selector: 'pngx-chat',
   imports: [
     FormsModule,
+    NgTemplateOutlet,
     ReactiveFormsModule,
     RouterModule,
     BootstrapIconComponent,
@@ -39,7 +43,10 @@ const TYPEWRITER_INTERVAL_MS = 16
   templateUrl: './chat.component.html',
   styleUrl: './chat.component.scss',
 })
-export class ChatComponent implements OnInit {
+export class ChatComponent implements OnInit, OnDestroy {
+  @Input() readerId?: number
+  private navigation?: Subscription
+  @ViewChild('log') log?: ElementRef<HTMLElement>
   readonly messages = signal<ChatMessage[]>([])
   readonly loading = signal(false)
   readonly input = signal('')
@@ -96,8 +103,14 @@ export class ChatComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    if (this.readerId) {
+      this.documentId.set(this.readerId)
+      this.messages.set(this.chatService.readerHistory.get(this.readerId) ?? [])
+      this.scrollToBottom()
+      return
+    }
     this.updateDocumentId(this.router.url)
-    this.router.events
+    this.navigation = this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
         map((event) => (event as NavigationEnd).url)
@@ -107,13 +120,26 @@ export class ChatComponent implements OnInit {
       })
   }
 
+  ngOnDestroy(): void {
+    this.navigation?.unsubscribe()
+    this.stopStreaming()
+    this.cancelTypewriter()
+    this.clearSlowResponse()
+    if (this.readerId) {
+      const history = this.chatService.readerHistory
+      history.delete(this.readerId)
+      if (this.messages().length) history.set(this.readerId, this.messages().slice(-60))
+      if (history.size > 20) history.delete(history.keys().next().value)
+    }
+  }
+
   private updateDocumentId(url: string): void {
     const docIdRe = url.match(/^\/documents\/(\d+)/)
     this.documentId.set(docIdRe ? +docIdRe[1] : undefined)
   }
 
   sendMessage(): void {
-    if (!this.input().trim()) return
+    if (this.loading() || !this.input().trim()) return
 
     const userMessage: ChatMessage = { role: 'user', content: this.input() }
     this.messages.update((messages) => [...messages, userMessage])
@@ -142,7 +168,7 @@ export class ChatComponent implements OnInit {
           this.clearSlowResponse()
           const nextResponse = parseChatResponse(chunk)
 
-          if (nextResponse.content.length < lastVisibleContent.length) {
+          if (!nextResponse.content.startsWith(lastVisibleContent)) {
             this.resetTypewriter(assistantMessage, nextResponse.content)
             lastVisibleContent = nextResponse.content
           } else if (nextResponse.content.length > lastVisibleContent.length) {
@@ -270,6 +296,11 @@ export class ChatComponent implements OnInit {
 
   private scrollToBottom(): void {
     setTimeout(() => {
+      if (this.readerId) {
+        const log = this.log?.nativeElement
+        if (log) log.scrollTop = log.scrollHeight
+        return
+      }
       this.scrollAnchor?.nativeElement?.scrollIntoView({ behavior: 'smooth' })
     }, 50)
   }

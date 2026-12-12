@@ -322,6 +322,33 @@ describe('DocumentDetailComponent', () => {
     fixture.detectChanges()
   }
 
+  it('shows a docked reader for AI-enabled PDFs and retains the edit form', () => {
+    jest.spyOn(component, 'aiEnabled', 'get').mockReturnValue(true)
+    jest.spyOn(component, 'archiveContentRenderType', 'get').mockReturnValue(component.ContentRenderType.PDF)
+    component.wideScreen.set(true)
+    component.preferReading.set(true)
+    component.chatOpen.set(true)
+    initNormally()
+    const root = fixture.nativeElement
+    const form = root.querySelector('.col-xl-5 > form')
+    expect(root.querySelector('.reader-layout .reader-chat')).toBeTruthy()
+    expect(root.querySelector('.reader-layout pngx-pdf-viewer')).toBeTruthy()
+    expect(form.closest('.d-none')).toBeTruthy()
+    component.stepDivider(new KeyboardEvent('keydown', {key:'End'}))
+    expect(component.chatWidth()).toBe(55)
+    component.toggleReader()
+    fixture.detectChanges()
+    expect(root.querySelector('.reader-layout')).toBeNull()
+    expect(root.querySelector('.col-xl-5 > form')).toBe(form)
+    expect(form.closest('.d-none')).toBeNull()
+    component.toggleReader()
+    component.wideScreen.set(false)
+    fixture.detectChanges()
+    expect(root.querySelector('.reader-layout')).toBeNull()
+    localStorage.removeItem('pngx.reader')
+    localStorage.removeItem('pngx.chatWidth')
+  })
+
   it('should load four tabs via url params', () => {
     jest
       .spyOn(activatedRoute, 'paramMap', 'get')

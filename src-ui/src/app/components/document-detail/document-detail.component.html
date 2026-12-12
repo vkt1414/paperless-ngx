@@ -1,4 +1,16 @@
 <pngx-page-header [title]="title()" [id]="documentId()">
+  @if (canRead) {
+    @if (reading) {
+      <button class="btn btn-sm btn-outline-secondary" type="button" (click)="toggleReaderChat()" [attr.aria-expanded]="chatOpen()">
+        <pngx-bs-icon name="chatSquareDots" class="me-1"></pngx-bs-icon>
+        @if (chatOpen()) { <span i18n>Hide chat</span> } @else { <span i18n>Show chat</span> }
+      </button>
+    }
+    <button class="btn btn-sm btn-primary" type="button" (click)="toggleReader()">
+      @if (reading) { <span i18n>Edit details</span> } @else { <span i18n>Reading mode</span> }
+    </button>
+  }
+  @if (!reading) {
   <button type="button" class="btn btn-sm btn-outline-danger me-md-4" (click)="delete()" [disabled]="!userIsOwner" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" aria-label="Delete" i18n-aria-label>
     <pngx-bs-icon width="1.2em" height="1.2em" name="trash"></pngx-bs-icon><span class="d-none d-lg-inline ps-1" i18n>Delete</span>
   </button>
@@ -107,10 +119,15 @@
     </div>
   </div>
 
+  } @else {
+    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="close()" aria-label="Close document" i18n-aria-label>
+      <pngx-bs-icon name="x-lg"></pngx-bs-icon>
+    </button>
+  }
 </pngx-page-header>
 
-<div class="row">
-  <div class="col-md-6 col-xl-5 mb-4">
+<div class="row" [class.reader-layout]="reading" [class.reader-split]="reading && chatOpen()" [style.--chat-width]="chatWidth() + '%'">
+  <div class="col-md-6 col-xl-5 mb-4" [class.d-none]="reading">
 
     <form [formGroup]='documentForm' (ngSubmit)="save()" [attr.inert]="zoneOcrRunning() ? '' : null" [attr.aria-busy]="zoneOcrRunning()">
 
@@ -454,7 +471,19 @@
   <div class="col-md-6 col-xl-7 mb-3 d-none d-md-block position-relative" #pdfPreview>
     <ng-container *ngTemplateOutlet="previewContent"></ng-container>
   </div>
-
+  @if (reading) {
+    @if (chatOpen()) {
+      <div role="separator" class="reader-divider" tabindex="0" aria-label="Chat width" i18n-aria-label
+        aria-orientation="vertical" aria-valuemin="25" aria-valuemax="55" [attr.aria-valuenow]="chatWidth().toFixed(0)"
+        (pointerdown)="startResize($event)" (pointermove)="moveDivider($event)"
+        (lostpointercapture)="saveWidth()" (keydown)="stepDivider($event)"></div>
+    }
+    <aside [class.d-none]="!chatOpen()" aria-label="Document chat" i18n-aria-label>
+      @for (id of [documentId()]; track id) {
+        <pngx-chat [readerId]="id"></pngx-chat>
+      }
+    </aside>
+  }
 </div>
 
 <ng-template #saveButtons>

@@ -117,3 +117,17 @@ python -m pytest -c /dev/null -q test_sidecar.py
 ```
 
 The ten-question comparison above still requires a live model run.
+
+## Reading mode
+
+On screens at least 992 pixels wide, the current version of a PDF opens in
+reading mode when AI is enabled. Use Edit details to reach metadata, version
+controls and actions. Reading mode uses the internal PDF viewer to draw
+citations even if you prefer a native viewer when editing.
+
+Drag the divider or focus it and use the arrow keys to adjust chat width.
+Hide chat keeps the current conversation running. The browser remembers
+the layout. The reader keeps up to 60 messages per previously opened document
+for 20 documents in memory. Reloading clears this history. Changing documents
+or leaving reading mode stops a streaming answer. Earlier messages are for
+display only and are not sent as context with subsequent questions.

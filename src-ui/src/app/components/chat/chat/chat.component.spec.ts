@@ -49,6 +49,24 @@ describe('ChatComponent', () => {
     component.scrollAnchor.nativeElement.scrollIntoView = jest.fn()
   })
 
+  it('restores only the active reader conversation and scopes requests to its document', () => {
+    chatService.readerHistory.set(42, [{role: 'user', content: 'Earlier question'}])
+    const reader = TestBed.createComponent(ChatComponent)
+    reader.componentRef.setInput('readerId', 42)
+    reader.detectChanges()
+    expect(reader.nativeElement.textContent).toContain('Earlier question')
+    reader.componentInstance.input.set('Quote the heading')
+    reader.componentInstance.sendMessage()
+    expect(chatService.streamChat).toHaveBeenCalledWith(42, 'Quote the heading')
+    reader.destroy()
+    expect(chatService.readerHistory.get(42).at(-1).content).toBe('Quote the heading')
+    const other = TestBed.createComponent(ChatComponent)
+    other.componentRef.setInput('readerId', 43)
+    other.detectChanges()
+    expect(other.componentInstance.messages()).toEqual([])
+    other.destroy()
+  })
+
   it('should update documentId on initialization', () => {
     jest.spyOn(router, 'url', 'get').mockReturnValue('/documents/123')
     component.ngOnInit()

@@ -712,3 +712,7 @@ main {
   --bs-btn-active-color: var(--bs-primary);
   --bs-btn-active-bg: color-mix(in srgb, var(--bs-primary) 20%, transparent);
 }
+
+:host:has(.reader-layout) .navbar pngx-chat {
+  display: none;
+}
