@@ -14,3 +14,5 @@ COPY docker/paddleocr/paperless_paddle.py /usr/src/paperless/paperless_paddle.py
 COPY --from=ui --chown=1000:1000 /ui/browser/en-US/ documents/static/frontend/en-US/
 # The upstream server also serves precompressed copies. Refresh its English assets.
 RUN rm -rf /usr/src/paperless/static/frontend/en-US && ln -s /usr/src/paperless/src/documents/static/frontend/en-US /usr/src/paperless/static/frontend/en-US
+COPY --chown=1000:1000 src/documents/consumer.py documents/consumer.py
+COPY --chown=1000:1000 src/paperless/parsers/utils.py src/paperless/parsers/tesseract.py paperless/parsers/

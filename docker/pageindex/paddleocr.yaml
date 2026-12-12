@@ -18,4 +18,5 @@ services:
     volumes:
       - ../paddleocr/paperless_paddle.py:/usr/src/paperless/paperless_paddle.py:ro
     environment:
+      PAPERLESS_OCR_MIXED_PDFS: "1"
       PAPERLESS_OCR_USER_ARGS: '{"plugins":["/usr/src/paperless/paperless_paddle.py"],"ocr_engine":"auto"}'

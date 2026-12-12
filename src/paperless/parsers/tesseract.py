@@ -29,6 +29,7 @@ from paperless.models import ModeChoices
 from paperless.models import OutputTypeChoices
 from paperless.parsers.utils import extract_pdf_text
 from paperless.parsers.utils import is_born_digital_text
+from paperless.parsers.utils import mixed_image_pages
 from paperless.parsers.utils import post_process_text
 from paperless.parsers.utils import read_file_handle_unicode_errors
 from paperless.version import __full_version_str__
@@ -591,6 +592,33 @@ class RasterisedDocumentParser:
         # --- All other paths: run ocrmypdf ---
         archive_path = Path(self.tempdir) / "archive.pdf"
         sidecar_file = Path(self.tempdir) / "sidecar.txt"
+
+        if original_has_text and self.settings.mode == ModeChoices.AUTO:
+            pages = mixed_image_pages(document_path, self.settings.pages)
+            if pages:
+                # Redo masks visible text before recognition. Never force-rasterize
+                # a digital original if selective OCR cannot process the file.
+                args = self.construct_ocrmypdf_parameters(
+                    document_path,
+                    mime_type,
+                    archive_path,
+                    sidecar_file,
+                )
+                for key in ("sidecar", "deskew", "clean_final", "rotate_pages",
+                            "rotate_pages_threshold", "clean"):
+                    args.pop(key, None)
+                args.update(redo_ocr=True, pages=",".join(map(str, pages)))
+                self.log.debug("Mixed PDF: OCR on %d image pages", len(pages))
+                self.text = text_original
+                try:
+                    ocrmypdf.ocr(**args)
+                    combined = self.extract_text(None, archive_path)
+                    if combined:
+                        self.text = combined
+                        self.archive_path = archive_path
+                except ocrmypdf.exceptions.ExitCodeException:
+                    self.log.warning("Mixed PDF OCR failed, retaining native text", exc_info=True)
+                return
 
         # auto mode with existing text: PDF/A conversion only (no OCR).
         skip_text = self.settings.mode == ModeChoices.AUTO and original_has_text

@@ -408,3 +408,27 @@ def extract_pdf_metadata(
             )
 
     return result
+
+
+def mixed_image_pages(path: Path, limit: int | None) -> list[int]:
+    """Find raster pages without decoding images or rasterizing native text."""
+    if os.environ.get("PAPERLESS_OCR_MIXED_PDFS") != "1":
+        return []
+    try:
+        result = subprocess.run(
+            ["pdfimages", "-list", str(path.resolve())],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("Image inspection failed, retaining native PDF text")
+        return []
+    pages = set()
+    for row in result.stdout.splitlines():
+        fields = row.split()
+        if len(fields) >= 5 and fields[2] == b"image" and fields[0].isdigit():
+            page = int(fields[0])
+            if not limit or limit < 0 or page <= limit:
+                pages.add(page)
+    return sorted(pages)

@@ -82,3 +82,18 @@ Existing documents keep their stored text unless explicitly reprocessed.
 - Verified on an Apple Silicon Mac (Colima) with Paperless-ngx 3.6.0:
   an image-only scan was imported, recognized by PaddleOCR, and found by
   full-text search and the native chat.
+
+### Mixed PDFs
+
+The root Compose stack and the PageIndex PaddleOCR overlay enable
+`PAPERLESS_OCR_MIXED_PDFS=1`. In automatic OCR and archive mode,
+Paperless uses Poppler to identify pages with raster images, then runs
+OCRmyPDF redo on those pages. Visible native text is masked during OCR.
+The searchable archive supplies the combined text to Paperless and the
+PDF to PageIndex. The original file stays unchanged.
+
+This is page-level selection. Logos and photos can trigger OCR too.
+Existing invisible OCR on selected pages may be replaced. This does
+not interpret arrows or recover the logical structure of a diagram.
+Text-only digital PDFs retain their fast path. Set the flag to 0 to
+restore upstream behavior. Existing files require reprocessing.

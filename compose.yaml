@@ -52,6 +52,7 @@ services:
       PAPERLESS_SECRET_KEY_FILE: /signing/key
       PAPERLESS_ADMIN_USER: admin
       PAPERLESS_ADMIN_PASSWORD_FILE: /login/password
+      PAPERLESS_OCR_MIXED_PDFS: "1"
       PAPERLESS_OCR_USER_ARGS: '{"plugins":["/usr/src/paperless/paperless_paddle.py"],"ocr_engine":"auto"}'
       PAPERLESS_TASK_WORKERS: "1"
       PAPERLESS_THREADS_PER_WORKER: "1"

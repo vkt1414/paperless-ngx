@@ -71,9 +71,11 @@ from paperless.config import BarcodeConfig
 from paperless.config import OcrConfig
 from paperless.config import RemoteOCRConfig
 from paperless.models import ArchiveFileGenerationChoices
+from paperless.models import ModeChoices
 from paperless.parsers import ParserContext
 from paperless.parsers import ParserProtocol
 from paperless.parsers.registry import get_parser_registry
+from paperless.parsers.utils import mixed_image_pages
 from paperless.parsers.utils import pdf_born_digital_text
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
@@ -161,7 +163,8 @@ def should_produce_archive(
         _log.debug("Archive: no - parser cannot produce archives")
         return False
 
-    generation = OcrConfig().archive_file_generation
+    ocr_config = OcrConfig()
+    generation = ocr_config.archive_file_generation
 
     if generation == ArchiveFileGenerationChoices.ALWAYS:
         _log.debug("Archive: yes - ARCHIVE_FILE_GENERATION=always")
@@ -178,6 +181,11 @@ def should_produce_archive(
         text, born_digital = pdf_born_digital_text(document_path, log=_log)
         text_length = len(text) if text else 0
         if born_digital:
+            if ocr_config.mode == ModeChoices.AUTO and mixed_image_pages(
+                document_path,
+                ocr_config.pages,
+            ):
+                return True
             _log.debug(
                 "Archive: no - born-digital PDF (text_length=%d),"
                 " ARCHIVE_FILE_GENERATION=auto",

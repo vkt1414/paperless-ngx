@@ -430,3 +430,28 @@ class TestProduceArchiveFalse:
 
         mock_ocr.assert_not_called()
         assert tesseract_parser.archive_path is None
+
+
+def test_mixed_pdf_ocr_preserves_native_text(
+    mocker: MockerFixture,
+    tesseract_parser: RasterisedDocumentParser,
+    simple_digital_pdf_file: Path,
+) -> None:
+    """Only image pages use redo. Read combined text from the searchable PDF."""
+    parser = tesseract_parser
+    parser.settings.mode = ModeChoices.AUTO
+    mocker.patch("paperless.parsers.tesseract.mixed_image_pages", return_value=[2, 4])
+    extract = mocker.patch.object(
+        parser,
+        "extract_text",
+        side_effect=[_LONG_TEXT, _LONG_TEXT + "SUNFLOWER"],
+    )
+    ocr = mocker.patch("ocrmypdf.ocr")
+    parser.parse(simple_digital_pdf_file, "application/pdf", produce_archive=True)
+    params = ocr.call_args.kwargs
+    assert params["pages"] == "2,4"
+    assert params["redo_ocr"] is True
+    assert not {"sidecar", "deskew", "skip_text", "force_ocr"}.intersection(params)
+    assert parser.archive_path is not None
+    extract.assert_called_with(None, parser.archive_path)
+    assert parser.get_text() == _LONG_TEXT + "SUNFLOWER"
