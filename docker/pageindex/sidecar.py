@@ -16,6 +16,7 @@ Endpoints:
 import hashlib
 import json
 import os
+from statistics import median
 import threading
 import time
 import re
@@ -113,7 +114,7 @@ _PAGE_REF_RE = re.compile(
     re.IGNORECASE)
 
 
-def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
+def resolve_answer(client, answer: str, ready: dict, *, question="") -> tuple[str, list[dict]]:
     """Resolve each tag within the caller's scope. Keep the adjacent claim
     separate so values from other claims cannot produce highlights here."""
     ids = [e["pageindex_doc_id"] for e in ready.values()]
@@ -187,7 +188,7 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
                 continue
             context = "\n".join(snippets)
             boxes.extend(find_boxes(int(pid), [page], context,
-                                    prose=clean if single else context))
+                                    prose=clean if single else context, question=question))
         refs.append({"id": int(pid), "title": ready[pid]["title"],
                      "pages": list(claims), "highlights": boxes})
     clean = re.sub(r"[ \t]{2,}", " ", clean)
@@ -205,7 +206,7 @@ def ask(question: str, ready: dict) -> tuple[str, list[dict]]:
     )
     if not isinstance(answer, str):
         answer = "".join(map(str, answer))
-    return resolve_answer(client, answer, ready)
+    return resolve_answer(client, answer, ready, question=question)
 
 
 def highlight_candidates(answer: str) -> list[str]:
@@ -300,7 +301,29 @@ def prose_spans(words, text):
             break
 
 
-def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None) -> list[dict]:
+def excluded_lines(page, words, question):
+    """Filter local matches without changing page references or native boxes."""
+    excluded = set()
+    if not re.search(r"\b(notes?|warnings?|cautions?|disclaimers?|notices?|precautions?)\b", question, re.I):
+        labels = [w for w in words if re.fullmatch(
+            r"(?:notes?|warning|caution|disclaimer|notice|important)[:：]?", w[4], re.I)
+            and w[7] == 0]
+        # Labels and text sometimes occupy separate blocks on the same row.
+        blocks = {w[5] for w in words for label in labels
+                  if w[5] == label[5] or
+                  (w[0] >= label[0] and abs(w[3] - label[3]) < (label[3] - label[1]) * .45)}
+        excluded.update(w[5:7] for w in words if w[5] in blocks)
+    if words and not re.search(r"\b(headings?|titles?|section names?|headers?)\b", question, re.I):
+        height = median(w[3] - w[1] for w in words)
+        excluded.update(w[5:7] for w in words if w[3] - w[1] > height * 1.15)
+        for block in page.get_text("dict", flags=0)["blocks"]:
+            for index, line in enumerate(block.get("lines", [])):
+                if all(span["flags"] & 16 for span in line["spans"]):
+                    excluded.add((block["number"], index))
+    return excluded
+
+
+def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None, question="") -> list[dict]:
     """Highlight boxes: locate answer values in the PDF text layer on
     cited pages. Deterministic, no vision model. Returns page + box
     fractions (x0,y0,x1,y1 in 0..1) for a frontend overlay."""
@@ -326,7 +349,10 @@ def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None) -> list[d
                 for phrase in prose_spans(words, answer if prose is None else prose):
                     if occupied.isdisjoint(w[5:8] for w in phrase):
                         spans.append(phrase)
+            excluded = excluded_lines(page, words, question) if any(spans) else set()
             for span in spans:
+                if any(word[5:7] in excluded for word in span):
+                    continue
                 lines = {}
                 for word in span:
                     line = word[5:7]

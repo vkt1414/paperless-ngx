@@ -182,3 +182,24 @@ def test_pageindex_box_precedes_local_matching(client, library):
     ])
     _, refs = app.resolve_answer(client, "8 h " + tag, library)
     assert refs[0]["highlights"][0]["text"] == "8 h"
+
+
+def test_skip_incidental_heading_and_note(client, library):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((40, 60), "Annual membership renewal policy", fontsize=18)
+        page.insert_text((40, 100), "Note:", fontname="hebo")
+        page.insert_text((100, 100), "Always keep your contact details current.")
+        page.insert_text((40, 160), "Renewal requires written confirmation from members.")
+        pdf.save(app.STORE / "pdfs" / "7.pdf")
+    ready = {"7": dict(title="Policy", pageindex_doc_id="pi-7", page_count=1)}
+    answer = "Annual membership renewal policy\nAlways keep your contact details current."
+    def highlights(text, question):
+        _, refs = app.resolve_answer(client, text + " (page 1)", ready, question=question)
+        assert refs[0]["pages"] == [1]
+        return [h["text"] for h in refs[0]["highlights"]]
+    assert highlights(answer, "How do I renew?") == []
+    assert highlights(answer, "What is the heading?") == ["Annual membership renewal policy"]
+    assert highlights(answer, "What does the note say?") == ["Always keep your contact details current"]
+    assert highlights(answer + "\nRenewal requires written confirmation from members.",
+                      "How do I renew?") == ["Renewal requires written confirmation from members"]
