@@ -1,0 +1,78 @@
+name: paperless-local
+services:
+  init:
+    image: python:3.12-slim
+    network_mode: none
+    volumes: [login:/login, signing:/signing]
+    command:
+      - python
+      - -c
+      - |
+        import os, secrets, pathlib
+        os.umask(0o077)
+        for name in ('/login/password', '/signing/key'):
+            path = pathlib.Path(name)
+            if not path.exists():
+                tmp = path.with_suffix('.tmp')
+                tmp.write_text(secrets.token_hex(32))
+                tmp.replace(path)
+            if not path.stat().st_size:
+                raise RuntimeError('Empty secret file')
+  broker:
+    extends: {file: docker/pageindex/common.yaml, service: broker}
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: >-
+      -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --alias library
+      --host 0.0.0.0 --port 8080 -c 16384 -np 1 --jinja
+    volumes: [models:/root/.cache]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      retries: 60
+      start_period: 2m
+  paddleocr:
+    extends: {file: docker/pageindex/paddleocr.yaml, service: paddleocr}
+    build:
+      context: ./docker/paddleocr
+      dockerfile: Dockerfile.desktop
+  webserver:
+    extends: {file: docker/pageindex/common.yaml, service: webserver}
+    build:
+      context: .
+      dockerfile: docker/pageindex/Dockerfile.desktop
+    depends_on:
+      init: {condition: service_completed_successfully}
+      broker: {condition: service_started}
+      paddleocr: {condition: service_healthy}
+    ports: ["127.0.0.1:18890:8000"]
+    environment:
+      PAPERLESS_URL: http://127.0.0.1:18890
+      PAPERLESS_ALLOWED_HOSTS: localhost,webserver,127.0.0.1
+      PAPERLESS_SECRET_KEY_FILE: /signing/key
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_ADMIN_PASSWORD_FILE: /login/password
+      PAPERLESS_OCR_USER_ARGS: '{"plugins":["/usr/src/paperless/paperless_paddle.py"],"ocr_engine":"auto"}'
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "1"
+      PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "600"
+    volumes: [login:/login:ro, signing:/signing:ro]
+  pageindex:
+    extends: {file: docker/pageindex/common.yaml, service: pageindex}
+    build: ./docker/pageindex
+    depends_on:
+      webserver: {condition: service_healthy}
+      llama: {condition: service_healthy}
+    environment:
+      PAPERLESS_USERNAME: admin
+      POLL_SECONDS: "10"
+    command: ["/bin/sh", "-ec", 'export PAPERLESS_PASSWORD="$$(cat /login/password)"; exec python /app/sidecar.py']
+    volumes: [index:/data, login:/login:ro]
+volumes:
+  login:
+  signing:
+  broker:
+  models:
+  data:
+  media:
+  index:

@@ -31,3 +31,5 @@ src/conftest.py
 # Other stuff
 **/*.drawio.png
 .mypy_baseline
+
+docker/paddleocr/models/

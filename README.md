@@ -1,3 +1,26 @@
+## Local Paperless with PageIndex and PaddleOCR
+
+With Docker and Compose v2 or later running, use the `pageindex` branch.
+
+```sh
+git clone --branch pageindex --single-branch https://github.com/vkt1414/paperless-ngx.git
+cd paperless-ngx
+docker compose up -d
+```
+
+Open [Paperless](http://127.0.0.1:18890) as **admin**. Run the following locally to see the generated password.
+
+```sh
+docker compose exec webserver cat /login/password
+echo
+```
+
+This single-user setup binds to loopback. Keep the password private and in sync with the admin account used by PageIndex. Docker volumes preserve credentials, documents, models and indexes across restarts. Removing volumes deletes this data.
+
+Allow time for the first build and model downloads. The root stack runs MiniCPM5-2B Q8 via llama.cpp on CPU, including on Apple Silicon. It does not use Metal. Allow 8 GB of Docker memory. Select English (US) for the custom reader. Indexing continues after import and can take several minutes. Use `docker compose logs -f pageindex` to follow progress. After pulling code changes, run `docker compose up -d --build`.
+
+For the NVIDIA deployment see [docker/pageindex](docker/pageindex/).
+
 [![ci](https://github.com/paperless-ngx/paperless-ngx/workflows/ci/badge.svg)](https://github.com/paperless-ngx/paperless-ngx/actions)
 [![Crowdin](https://badges.crowdin.net/paperless-ngx/localized.svg)](https://crowdin.com/project/paperless-ngx)
 [![Documentation Status](https://img.shields.io/github/deployments/paperless-ngx/paperless-ngx/github-pages?label=docs)](https://docs.paperless-ngx.com)

@@ -4,8 +4,7 @@
 name: paperless-pageindex
 services:
   broker:
-    image: docker.io/library/redis:8-alpine
-    volumes: [broker:/data]
+    extends: {file: common.yaml, service: broker}
   llama:
     image: ghcr.io/ggml-org/llama.cpp:server-cuda
     command: >
@@ -20,36 +19,23 @@ services:
               count: 1
               capabilities: [gpu]
   webserver:
+    extends: {file: common.yaml, service: webserver}
     build: ../..
     depends_on: [broker, llama]
     ports: ["127.0.0.1:8879:8000"]
     environment:
-      PAPERLESS_REDIS: redis://broker:6379
       PAPERLESS_URL: http://127.0.0.1:8879
       PAPERLESS_ALLOWED_HOSTS: localhost,webserver
       PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?set in .env}
       PAPERLESS_ADMIN_USER: trial-admin
       PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD:?set in .env}
-      PAPERLESS_AI_ENABLED: "true"
-      PAPERLESS_AI_LLM_BACKEND: openai-like
-      PAPERLESS_AI_LLM_MODEL: library
-      PAPERLESS_AI_LLM_ENDPOINT: http://llama:8080/v1
-      PAPERLESS_AI_LLM_API_KEY: local
-      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: huggingface
-      PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "300"
-      PAPERLESS_AI_CHAT_ENGINE: pageindex
-      PAPERLESS_PAGEINDEX_URL: http://pageindex:8899
-    volumes:
-      - data:/usr/src/paperless/data
-      - media:/usr/src/paperless/media
   pageindex:
+    extends: {file: common.yaml, service: pageindex}
     build: .
     depends_on: [webserver, llama]
     environment:
-      PAPERLESS_URL: http://webserver:8000
       PAPERLESS_USERNAME: trial-admin
       PAPERLESS_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD:?set in .env}
-      LLAMA_BASE_URL: http://llama:8080/v1
       POLL_SECONDS: "15"
     volumes: [pageindex-data:/data]
 volumes:

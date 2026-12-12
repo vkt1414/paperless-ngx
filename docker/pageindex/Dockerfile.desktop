@@ -1,0 +1,16 @@
+FROM node:24-trixie-slim AS ui
+WORKDIR /app/src-ui
+COPY src-ui/ ./
+RUN corepack enable && pnpm install --frozen-lockfile
+ENV NG_BUILD_MAX_WORKERS=2
+RUN ./node_modules/.bin/ng build --configuration production,en-US --output-path /ui
+
+# Upstream 3.6.0, matching this fork's base. Layer only the runtime changes.
+FROM ghcr.io/paperless-ngx/paperless-ngx@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
+WORKDIR /usr/src/paperless/src
+COPY --chown=1000:1000 src/documents/tasks.py documents/tasks.py
+COPY --chown=1000:1000 src/paperless_ai/chat.py paperless_ai/chat.py
+COPY docker/paddleocr/paperless_paddle.py /usr/src/paperless/paperless_paddle.py
+COPY --from=ui --chown=1000:1000 /ui/browser/en-US/ documents/static/frontend/en-US/
+# The upstream server also serves precompressed copies. Refresh its English assets.
+RUN rm -rf /usr/src/paperless/static/frontend/en-US && ln -s /usr/src/paperless/src/documents/static/frontend/en-US /usr/src/paperless/static/frontend/en-US

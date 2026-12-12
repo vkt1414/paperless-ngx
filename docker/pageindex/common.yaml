@@ -1,0 +1,24 @@
+# Shared settings for the existing NVIDIA stack and the root CPU stack.
+services:
+  broker:
+    image: docker.io/library/redis:8-alpine
+    volumes: [broker:/data]
+  webserver:
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_AI_ENABLED: "true"
+      PAPERLESS_AI_LLM_BACKEND: openai-like
+      PAPERLESS_AI_LLM_MODEL: library
+      PAPERLESS_AI_LLM_ENDPOINT: http://llama:8080/v1
+      PAPERLESS_AI_LLM_API_KEY: local
+      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: huggingface
+      PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "300"
+      PAPERLESS_AI_CHAT_ENGINE: pageindex
+      PAPERLESS_PAGEINDEX_URL: http://pageindex:8899
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+  pageindex:
+    environment:
+      PAPERLESS_URL: http://webserver:8000
+      LLAMA_BASE_URL: http://llama:8080/v1
