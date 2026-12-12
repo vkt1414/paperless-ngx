@@ -117,8 +117,7 @@ def _format_chat_metadata_trailer(references: list[dict[str, int | str]]) -> str
 
 # --- PageIndex sidecar delegation (opt-in, see docker/pageindex/) ---
 # PAPERLESS_AI_CHAT_ENGINE=pageindex routes chat to the sidecar container
-# at PAPERLESS_PAGEINDEX_URL. Any failure before the first chunk falls
-# back to the native engine below, so chat never breaks because of it.
+# at PAPERLESS_PAGEINDEX_URL. Never change retrieval engines on failure.
 
 def _pageindex_enabled() -> bool:
     return os.environ.get("PAPERLESS_AI_CHAT_ENGINE", "").lower() == "pageindex"
@@ -160,7 +159,8 @@ async def _stream_pageindex_chat(
                 elif kind == "answer":
                     yield event.get("text", "")
                 elif kind == "error":
-                    yield CHAT_ERROR_MESSAGE
+                    yield "PageIndex could not answer. Please retry."
+                    return
                 elif kind == "references":
                     references = event.get("references", [])
                     inline = event.get("inline", [])
@@ -187,10 +187,9 @@ async def stream_chat_with_documents(
                     yield chunk
             return
         except Exception as e:
-            logger.warning(
-                "PageIndex chat failed (%s), falling back to native chat",
-                e,
-            )
+            logger.warning("PageIndex chat failed (%s)", e)
+            yield "PageIndex is unavailable. Please retry."
+            return
     try:
         async with aclosing(
             _stream_chat_with_documents(

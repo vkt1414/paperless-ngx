@@ -49,3 +49,22 @@ async def test_closing_after_a_chunk_closes_the_provider_stream() -> None:
     assert provider_closed
     with pytest.raises(StopAsyncIteration):
         await anext(chunks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("started", [False, True])
+async def test_pageindex_never_switches_engines(monkeypatch, started):
+    monkeypatch.setenv("PAPERLESS_AI_CHAT_ENGINE", "pageindex")
+
+    async def interrupted(*args):
+        if started:
+            yield "Waiting"
+        raise ConnectionError
+
+    with (
+        patch("paperless_ai.chat._stream_pageindex_chat", interrupted),
+        patch("paperless_ai.chat._stream_chat_with_documents") as native,
+    ):
+        chunks = [part async for part in stream_chat_with_documents("Test", MagicMock())]
+        native.assert_not_called()
+        assert chunks[-1] == "PageIndex is unavailable. Please retry."

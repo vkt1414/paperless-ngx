@@ -37,7 +37,7 @@ Paperless UI --chat--> Paperless (fork UI + chat routing)
   means the native LlamaIndex path runs unchanged. On, it delegates to the
   sidecar and yields status chunks, answer chunks, and the same metadata
   trailer the UI already renders, with page numbers added to references.
-  Sidecar unreachable means fall back to native chat. The caller already
+  If unavailable, chat asks you to retry and never switches engines. The caller already
   permission-filters the document set, and only those document ids are
   passed to the sidecar.
 - **PageIndex** is installed from PyPI at a pinned version
