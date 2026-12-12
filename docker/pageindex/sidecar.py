@@ -16,7 +16,6 @@ Endpoints:
 import hashlib
 import json
 import os
-from statistics import median
 import threading
 import time
 import re
@@ -114,20 +113,12 @@ _PAGE_REF_RE = re.compile(
     re.IGNORECASE)
 
 
-def resolve_answer(client, answer: str, ready: dict, *, question="") -> tuple[str, list[dict]]:
-    """Resolve each tag within the caller's scope. Keep the adjacent claim
-    separate so values from other claims cannot produce highlights here."""
+def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
+    """Link cited pages only. A page number does not identify a section or passage."""
     ids = [e["pageindex_doc_id"] for e in ready.values()]
     evidence = {}
-    native = {}
-    previous = 0
-    claim = ""
     markers = re.compile(f"{_CITE_RE.pattern}|{_PAGE_REF_RE.pattern}", re.I)
     for marker in markers.finditer(answer):
-        before = answer[previous:marker.start()].strip()
-        previous = marker.end()
-        if before.strip(" ,;."):
-            claim = re.split(r"\n|(?<=[.!?])\s+", before)[-1]
         tag = marker.group()
         plain = _PAGE_REF_RE.fullmatch(tag)
         if plain:
@@ -149,23 +140,10 @@ def resolve_answer(client, answer: str, ready: dict, *, question="") -> tuple[st
             page = cite["page"]
             if not 1 <= page <= (ready[pid].get("page_count") or 0):
                 continue
-            snippets = evidence.setdefault(pid, {}).setdefault(page, [])
-            box = cite.get("box")
-            if (isinstance(box, (list, tuple)) and len(box) == 4
-                    and all(type(v) in (int, float) for v in box)
-                    and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
-                regions = native.setdefault((pid, page), [])
-                if box not in regions:
-                    regions.append(box)
-            else:
-                snippets.append(claim)
+            evidence.setdefault(pid, {})[page] = None
 
-    # A single trailing citation often covers a whole list. Only widen the
-    # search when there is one document, one page and no competing markers.
     clean = markers.sub("", answer)
     clean = re.sub(r"</?answer>", "", clean, flags=re.I)
-    single = (len(ready) == 1 and sum(map(len, evidence.values())) == 1
-              and len(list(markers.finditer(answer))) == 1)
     # A final attribution can be prose instead of a tag. Preserve its
     # wording and link only an explicit, unambiguous single-document page.
     if not evidence and len(ready) == 1 and not markers.search(answer):
@@ -175,22 +153,11 @@ def resolve_answer(client, answer: str, ready: dict, *, question="") -> tuple[st
             pid, entry = next(iter(ready.items()))
             page = int(pages[0])
             if 1 <= page <= (entry.get("page_count") or 0):
-                evidence[pid] = {page: [clean]}
-                single = True
+                evidence[pid] = {page: None}
 
-    refs = []
-    for pid, claims in evidence.items():
-        boxes = []
-        for page, snippets in claims.items():
-            boxes.extend({"page": page, "box": region}
-                         for region in native.get((pid, page), []))
-            if not snippets:
-                continue
-            context = "\n".join(snippets)
-            boxes.extend(find_boxes(int(pid), [page], context,
-                                    prose=clean if single else context, question=question))
-        refs.append({"id": int(pid), "title": ready[pid]["title"],
-                     "pages": list(claims), "highlights": boxes})
+    refs = [{"id": int(pid), "title": ready[pid]["title"],
+             "pages": list(pages), "highlights": []}
+            for pid, pages in evidence.items()]
     clean = re.sub(r"[ \t]{2,}", " ", clean)
     return re.sub(r" +([.,;:])", r"\1", clean).strip(), refs
 
@@ -206,165 +173,7 @@ def ask(question: str, ready: dict) -> tuple[str, list[dict]]:
     )
     if not isinstance(answer, str):
         answer = "".join(map(str, answer))
-    return resolve_answer(client, answer, ready, question=question)
-
-
-def highlight_candidates(answer: str) -> list[str]:
-    """Values worth boxing, best first. Unit-bearing and catalog-code
-    values win; bare integers (assay names like 6800) and bare percents
-    (95% CI boilerplate) are noise and only used if nothing better."""
-    units = r"(?:IU/mL|hours?|hrs?|h|days?|weeks?|months?|µL|mL|L|°C)"
-    num = r"\d[\d,.]*(?:[eE][+-]?\d+)?"
-    quotes = re.findall(r'["“]([^"”\n]{8,160})["”]', answer)
-    for quote in quotes:
-        answer = answer.replace(quote, " ")
-    strong = re.findall(rf"{num}\s?{units}\b|\d{{9,}}", answer)
-    decimals = [d for d in re.findall(r"\d+\.\d+", answer)
-                if not any(d in s for s in strong)]
-    weak = re.findall(r"\d[\d,.]*\s?%", answer)
-    out = []
-    for cand in quotes + strong + decimals:
-        cand = cand.strip()
-        if len(cand) >= 3 and cand not in out:
-            out.append(cand)
-    if not out:
-        out = [c.strip() for c in dict.fromkeys(weak)
-               if len(c.strip()) >= 3]
-    return out[:8]
-
-
-def unique_span(words, candidate):
-    """Match whole PDF tokens, allowing extraction gaps between letters.
-    Keep every numeric boundary intact, including decimal punctuation.
-    """
-    def normalized(text):
-        return re.sub(r"(?<=[A-Za-z]) +(?=[A-Za-z])", "", text)
-
-    target = normalized(" ".join(candidate.split()).strip(".,;:()[]"))
-    if not target:
-        return []
-    match = []
-    for start, first in enumerate(words):
-        if not first[4].lstrip(".,;:()[]").startswith(target[0]):
-            continue
-        text = ""
-        for end in range(start, min(len(words), start + len(target))):
-            word = words[end]
-            if word[5] != first[5]:
-                break
-            text = (text + " " + word[4]).lstrip(" .,;:()[]")
-            value = normalized(text)
-            if value.rstrip(".,;:()[]") == target:
-                if match:
-                    return []
-                match = words[start:end + 1]
-                break
-            if not target.startswith(value):
-                break
-    return match
-
-
-def prose_spans(words, text):
-    """Find distinctive, contiguous phrases. Never join PDF blocks or bullets."""
-    def token(value):
-        return value.strip('.,;:()[]“”"').casefold()
-
-    tokens = [token(w[4]) for w in words]
-    positions = {}
-    for i, value in enumerate(tokens):
-        if value:
-            positions.setdefault(value, []).append(i)
-    candidates = []
-    for line in text[:8000].replace("**", "").splitlines():
-        parts = [token(part) for part in line.split()]
-        for i in range(len(parts) - 3):
-            starts = positions.get(parts[i], [])
-            if len(starts) > 64:
-                continue
-            for size in range(2, min(24, len(parts) - i) + 1):
-                starts = [j for j in starts if j + size <= len(words)
-                          and words[j][5] == words[j + size - 1][5]
-                          and tokens[j + size - 1] == parts[i + size - 1]]
-                if not starts:
-                    break
-                if len(starts) == 1 and size >= 4:
-                    phrase = parts[i:i + size]
-                    if sum(len(t) >= 5 and t.isalpha() for t in phrase) >= 2:
-                        candidates.append((size, starts[0]))
-    used = set()
-    for size, start in sorted(candidates, reverse=True):
-        indices = range(start, start + size)
-        if used.isdisjoint(indices):
-            used.update(indices)
-            yield words[start:start + size]
-        if len(used) >= 80:
-            break
-
-
-def excluded_lines(page, words, question):
-    """Filter local matches without changing page references or native boxes."""
-    excluded = set()
-    if not re.search(r"\b(notes?|warnings?|cautions?|disclaimers?|notices?|precautions?)\b", question, re.I):
-        labels = [w for w in words if re.fullmatch(
-            r"(?:notes?|warning|caution|disclaimer|notice|important)[:：]?", w[4], re.I)
-            and w[7] == 0]
-        # Labels and text sometimes occupy separate blocks on the same row.
-        blocks = {w[5] for w in words for label in labels
-                  if w[5] == label[5] or
-                  (w[0] >= label[0] and abs(w[3] - label[3]) < (label[3] - label[1]) * .45)}
-        excluded.update(w[5:7] for w in words if w[5] in blocks)
-    if words and not re.search(r"\b(headings?|titles?|section names?|headers?)\b", question, re.I):
-        height = median(w[3] - w[1] for w in words)
-        excluded.update(w[5:7] for w in words if w[3] - w[1] > height * 1.15)
-        for block in page.get_text("dict", flags=0)["blocks"]:
-            for index, line in enumerate(block.get("lines", [])):
-                if all(span["flags"] & 16 for span in line["spans"]):
-                    excluded.add((block["number"], index))
-    return excluded
-
-
-def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None, question="") -> list[dict]:
-    """Highlight boxes: locate answer values in the PDF text layer on
-    cited pages. Deterministic, no vision model. Returns page + box
-    fractions (x0,y0,x1,y1 in 0..1) for a frontend overlay."""
-    pdf = STORE / "pdfs" / f"{pid}.pdf"
-    if not pdf.exists() or not pages:
-        return []
-    try:
-        import pymupdf as fitz  # PyMuPDF
-    except ImportError:
-        return []
-    cands = highlight_candidates(answer)
-    out = []
-    with fitz.open(pdf) as doc:
-        for page_no in pages:
-            if not 1 <= page_no <= len(doc):
-                continue
-            page = doc[page_no - 1]
-            w, h = page.rect.width, page.rect.height
-            words = page.get_text("words", sort=True)
-            spans = [unique_span(words, cand) for cand in cands]
-            if not any(spans) or (prose and "\n" in prose):
-                occupied = {w[5:8] for span in spans for w in span}
-                for phrase in prose_spans(words, answer if prose is None else prose):
-                    if occupied.isdisjoint(w[5:8] for w in phrase):
-                        spans.append(phrase)
-            excluded = excluded_lines(page, words, question) if any(spans) else set()
-            for span in spans:
-                if any(word[5:7] in excluded for word in span):
-                    continue
-                lines = {}
-                for word in span:
-                    line = word[5:7]
-                    lines.setdefault(line, fitz.Rect(word[:4])).include_rect(word[:4])
-                for line_rect in lines.values():
-                    rect = (line_rect * page.rotation_matrix) & page.rect
-                    if rect.is_empty:
-                        continue
-                    out.append({"page": page_no, "text": " ".join(v[4] for v in span).strip(".,;:()[]"),
-                                "box": [round(v / scale, 5) for v, scale in
-                                        zip(rect, (w, h, w, h))]})
-    return out[:20]
+    return resolve_answer(client, answer, ready)
 
 
 # ---------- indexing progress ----------

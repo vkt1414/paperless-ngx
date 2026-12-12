@@ -40,10 +40,7 @@ def test_sources(client, library):
         client, '8 h <cite doc="1.pdf" page="2"/>. 40 h <doc=2.pdf;page=1>.', library)
     assert text == "8 h. 40 h."
     assert [(r["id"], r["pages"]) for r in refs] == [(1, [2]), (2, [1])]
-    box, = refs[0]["highlights"]
-    assert box["text"] == "8 h" and box["page"] == 2
-    assert 0.8 < box["box"][0] < box["box"][2] <= 1
-    assert refs[1]["highlights"] == []  # repeated value
+    assert all(ref["highlights"] == [] for ref in refs)
 
 
 @pytest.mark.parametrize("tag", [
@@ -98,11 +95,6 @@ def test_refresh(library, monkeypatch):
     assert all(e["state"] == "ready" for e in library.values())
 
 
-def test_quoted_phrase(client, library):
-    _, refs = app.resolve_answer(client, '"Storage conditions" (page 1)', {"1": library["1"]})
-    assert refs[0]["highlights"][0]["text"] == "Storage conditions"
-
-
 def test_chat_stream(client, library, monkeypatch):
     client.chat = Mock(return_value='8 h <cite doc="1.pdf" page="1"/>')
     monkeypatch.setattr(app, "_client", lambda: client)
@@ -119,47 +111,7 @@ def test_chat_stream(client, library, monkeypatch):
     assert events[-2] == {"type": "answer", "text": "8 h"}
     ref, = events[-1]["references"]
     assert ref["id"] == 1 and ref["pages"] == [1]
-    assert ref["highlights"][0]["text"] == "8 h"
-
-
-def test_split_word_and_wrapped_quote(library):
-    with pymupdf.open() as pdf:
-        page = pdf.new_page()
-        page.insert_text((70, 100), "Quantitative nucleic acid test\nfor use on the systems")
-        pdf.save(app.STORE / "pdfs" / "4.pdf")
-    boxes = app.find_boxes(4, [1], '"Quantitative n ucleic acid test for use on the systems"')
-    assert len(boxes) == 2
-    assert boxes[0]["box"][1] < boxes[1]["box"][1]
-    assert "nucleic" in boxes[0]["text"]
-
-
-def test_numeric_boundaries(library):
-    assert not app.find_boxes(1, [1], '"4 8 h and 8 h"')
-    assert not app.find_boxes(1, [1], '"8 h and 4 0 h"')
-
-
-def test_page_13_list_citation(client, library):
-    with pymupdf.open() as doc:
-        for _ in range(13):
-            page = doc.new_page()
-        page.insert_text((60, 150), "Annual membership renewal requires written confirmation.")
-        page.insert_text((60, 230), "The final section covers regional notices.")
-        doc.save(app.STORE / "pdfs" / "5.pdf")
-    ready = {"5": dict(title="Policy", pageindex_doc_id="pi-5", page_count=13)}
-    answer = ("- **Annual membership** renewal requires written confirmation.\n"
-              "- Notices are also discussed. (page 13)")
-    _, refs = app.resolve_answer(client, answer, ready)
-    box, = refs[0]["highlights"]
-    assert box["page"] == 13 and box["text"].startswith("Annual membership")
-    assert not app.find_boxes(5, [12], answer)
-
-
-def test_ambiguous_or_paraphrased_prose_is_not_boxed():
-    phrase = "Annual membership renewal requires written confirmation"
-    words = [(0, 0, 1, 1, token, 0, 0, i) for i, token in enumerate(phrase.split())]
-    assert not list(app.prose_spans(words * 2, phrase))
-    assert not list(app.prose_spans(words, "A letter is needed for renewal"))
-    assert not list(app.prose_spans(words, "Annual membership\nrenewal requires"))
+    assert ref["highlights"] == []
 
 
 def test_explicit_prose_attribution(client, library):
@@ -173,33 +125,12 @@ def test_explicit_prose_attribution(client, library):
         assert not app.resolve_answer(client, invalid, ready)[1]
 
 
-def test_pageindex_box_precedes_local_matching(client, library):
-    tag = '<cite doc="1.pdf" page="1" box="0.1,0.2,0.7,0.4"/>'
-    _, refs = app.resolve_answer(client, "8 h " + tag, library)
-    assert refs[0]["highlights"] == [{"page": 1, "box": [0.1, 0.2, 0.7, 0.4]}]
-    client.get_citations = Mock(return_value=[
-        {"doc_id": "pi-1", "page": 1, "box": [0, 0, 2, 1]},
-    ])
-    _, refs = app.resolve_answer(client, "8 h " + tag, library)
-    assert refs[0]["highlights"][0]["text"] == "8 h"
-
-
-def test_skip_incidental_heading_and_note(client, library):
-    with pymupdf.open() as pdf:
-        page = pdf.new_page()
-        page.insert_text((40, 60), "Annual membership renewal policy", fontsize=18)
-        page.insert_text((40, 100), "Note:", fontname="hebo")
-        page.insert_text((100, 100), "Always keep your contact details current.")
-        page.insert_text((40, 160), "Renewal requires written confirmation from members.")
-        pdf.save(app.STORE / "pdfs" / "7.pdf")
-    ready = {"7": dict(title="Policy", pageindex_doc_id="pi-7", page_count=1)}
-    answer = "Annual membership renewal policy\nAlways keep your contact details current."
-    def highlights(text, question):
-        _, refs = app.resolve_answer(client, text + " (page 1)", ready, question=question)
-        assert refs[0]["pages"] == [1]
-        return [h["text"] for h in refs[0]["highlights"]]
-    assert highlights(answer, "How do I renew?") == []
-    assert highlights(answer, "What is the heading?") == ["Annual membership renewal policy"]
-    assert highlights(answer, "What does the note say?") == ["Always keep your contact details current"]
-    assert highlights(answer + "\nRenewal requires written confirmation from members.",
-                      "How do I renew?") == ["Renewal requires written confirmation from members"]
+@pytest.mark.parametrize("answer", [
+    '"Storage conditions" (page 1)',
+    '8 h <cite doc="1.pdf" page="1" box="0.1,0.2,0.7,0.4"/>',
+    'Storage conditions (page 1). 48 h (page 1).',
+])
+def test_page_only_even_for_exact_matches(client, library, answer, monkeypatch):
+    monkeypatch.setattr(pymupdf, "open", Mock(side_effect=AssertionError))
+    _, refs = app.resolve_answer(client, answer, {"1": library["1"]})
+    assert refs == [{"id": 1, "title": "Doc 1", "pages": [1], "highlights": []}]
