@@ -1,0 +1,21 @@
+# Optional overlay for docker/pageindex/compose.yaml.
+services:
+  paddleocr:
+    build:
+      context: ../paddleocr
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 30
+      start_period: 30s
+  webserver:
+    depends_on:
+      paddleocr:
+        condition: service_healthy
+    volumes:
+      - ../paddleocr/paperless_paddle.py:/usr/src/paperless/paperless_paddle.py:ro
+    environment:
+      PAPERLESS_OCR_USER_ARGS: '{"plugins":["/usr/src/paperless/paperless_paddle.py"],"ocr_engine":"auto"}'
