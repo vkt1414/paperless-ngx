@@ -77,6 +77,16 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.citations.pending.set({ reference, page })
   }
 
+  openCitation(event: MouseEvent, message: ChatMessage): void {
+    const link = (event.target as Element).closest('a.inline-citation')
+    if (!link) return
+    event.preventDefault()
+    const badge = message.badges?.[Number(link.getAttribute('href')?.split('#cite-')[1])]
+    if (!badge?.reference) return
+    this.storeHighlights(badge.reference, badge.page)
+    this.router.navigate(['/documents', badge.reference.id])
+  }
+
   public expandReferences(message: ChatMessage): void {
     this.expandedReferences.update((expanded) => new Set(expanded).add(message))
   }
@@ -180,6 +190,7 @@ export class ChatComponent implements OnInit, OnDestroy {
           }
 
           assistantMessage.references = nextResponse.references
+          assistantMessage.badges = nextResponse.badges
           this.notifyMessagesChanged()
         },
         error: () => {

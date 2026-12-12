@@ -93,3 +93,23 @@
   display: block;
   height: 100%;
 }
+
+.chat-markdown ::ng-deep .inline-citation {
+  display: inline-block;
+  margin-inline: .25em;
+  padding: .05em .55em;
+  border-radius: .65em;
+  font-size: .82em;
+  line-height: 1.55;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--tint);
+
+  &.exact { --ink: #10613b; --tint: #daf5e6; }
+  &.phrase { --ink: #174f9e; --tint: #e0edff; }
+  &.page { --ink: #794b00; --tint: #fff0be; }
+  &.unresolved { --ink: #9c2931; --tint: #ffe3e4; }
+  &[href]:is(:hover, :focus-visible) { outline: 2px solid currentColor; }
+}
