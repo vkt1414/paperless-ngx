@@ -120,3 +120,19 @@ def test_chat_stream(client, library, monkeypatch):
     ref, = events[-1]["references"]
     assert ref["id"] == 1 and ref["pages"] == [1]
     assert ref["highlights"][0]["text"] == "8 h"
+
+
+def test_split_word_and_wrapped_quote(library):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((70, 100), "Quantitative nucleic acid test\nfor use on the systems")
+        pdf.save(app.STORE / "pdfs" / "4.pdf")
+    boxes = app.find_boxes(4, [1], '"Quantitative n ucleic acid test for use on the systems"')
+    assert len(boxes) == 2
+    assert boxes[0]["box"][1] < boxes[1]["box"][1]
+    assert "nucleic" in boxes[0]["text"]
+
+
+def test_numeric_boundaries(library):
+    assert not app.find_boxes(1, [1], '"4 8 h and 8 h"')
+    assert not app.find_boxes(1, [1], '"8 h and 4 0 h"')

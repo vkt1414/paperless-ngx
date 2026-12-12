@@ -182,12 +182,14 @@ def highlight_candidates(answer: str) -> list[str]:
     (95% CI boilerplate) are noise and only used if nothing better."""
     units = r"(?:IU/mL|hours?|hrs?|h|days?|weeks?|months?|µL|mL|L|°C)"
     num = r"\d[\d,.]*(?:[eE][+-]?\d+)?"
+    quotes = re.findall(r'["“]([^"”\n]{8,160})["”]', answer)
+    for quote in quotes:
+        answer = answer.replace(quote, " ")
     strong = re.findall(rf"{num}\s?{units}\b|\d{{9,}}", answer)
     decimals = [d for d in re.findall(r"\d+\.\d+", answer)
                 if not any(d in s for s in strong)]
     weak = re.findall(r"\d[\d,.]*\s?%", answer)
     out = []
-    quotes = re.findall(r'["“]([^"”\n]{8,160})["”]', answer)
     for cand in quotes + strong + decimals:
         cand = cand.strip()
         if len(cand) >= 3 and cand not in out:
@@ -196,6 +198,37 @@ def highlight_candidates(answer: str) -> list[str]:
         out = [c.strip() for c in dict.fromkeys(weak)
                if len(c.strip()) >= 3]
     return out[:8]
+
+
+def unique_span(words, candidate):
+    """Match whole PDF tokens, allowing extraction gaps between letters.
+    Keep every numeric boundary intact, including decimal punctuation.
+    """
+    def normalized(text):
+        return re.sub(r"(?<=[A-Za-z]) +(?=[A-Za-z])", "", text)
+
+    target = normalized(" ".join(candidate.split()).strip(".,;:()[]"))
+    if not target:
+        return []
+    match = []
+    for start, first in enumerate(words):
+        if not first[4].lstrip(".,;:()[]").startswith(target[0]):
+            continue
+        text = ""
+        for end in range(start, min(len(words), start + len(target))):
+            word = words[end]
+            if word[5] != first[5]:
+                break
+            text = (text + " " + word[4]).lstrip(" .,;:()[]")
+            value = normalized(text)
+            if value.rstrip(".,;:()[]") == target:
+                if match:
+                    return []
+                match = words[start:end + 1]
+                break
+            if not target.startswith(value):
+                break
+    return match
 
 
 def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
@@ -219,20 +252,16 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
             w, h = page.rect.width, page.rect.height
             words = page.get_text("words", sort=True)
             for cand in cands:
-                # Match complete tokens, never "8 h" inside "48 h".
-                parts = cand.split()
-                hits = []
-                for i, word in enumerate(words):
-                    span = words[i:i + len(parts)]
-                    if [v[4].strip(".,;:()[]") for v in span] != parts:
+                span = unique_span(words, cand)
+                lines = {}
+                for word in span:
+                    line = word[5:7]
+                    lines.setdefault(line, fitz.Rect(word[:4])).include_rect(word[:4])
+                for line_rect in lines.values():
+                    rect = (line_rect * page.rotation_matrix) & page.rect
+                    if rect.is_empty:
                         continue
-                    if span[-1][5:7] != word[5:7]:
-                        continue
-                    rect = fitz.Rect(word[:4]) | fitz.Rect(span[-1][:4])
-                    hits.append((rect * page.rotation_matrix) & page.rect)
-                if len(hits) == 1 and not hits[0].is_empty:
-                    rect = hits[0]
-                    out.append({"page": page_no, "text": cand,
+                    out.append({"page": page_no, "text": " ".join(v[4] for v in span).strip(".,;:()[]"),
                                 "box": [round(v / scale, 5) for v, scale in
                                         zip(rect, (w, h, w, h))]})
     return out[:20]
