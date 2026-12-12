@@ -375,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "bad json"}, 400)
             return
         wanted = payload.get("document_ids") if isinstance(payload, dict) else None
-        if not isinstance(wanted, list) or not wanted or any(
+        if not isinstance(wanted, list) or not 1 <= len(wanted) <= 10 or any(
             type(i) is not int or i <= 0 for i in wanted
         ):
             self._json({"error": "Explicit document IDs required"}, 400)

@@ -98,12 +98,14 @@ export class ChatService {
   readonly readerHistory = new Map<number, ChatMessage[]>()
   private http: HttpClient = inject(HttpClient)
 
-  streamChat(documentId: number, prompt: string): Observable<string> {
+  streamChat(documentId: number | number[], prompt: string): Observable<string> {
     return this.http
       .post(
         `${environment.apiBaseUrl}documents/chat/`,
         {
-          document_id: documentId,
+          ...(Array.isArray(documentId)
+            ? { document_ids: documentId }
+            : { document_id: documentId }),
           q: prompt,
         },
         {

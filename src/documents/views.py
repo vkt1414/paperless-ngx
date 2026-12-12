@@ -2539,6 +2539,12 @@ class DocumentViewSet(
 
 
 class ChatStreamingSerializer(serializers.Serializer[dict[str, Any]]):
+    document_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=False,
+        max_length=10,
+    )
     q = serializers.CharField(required=True, max_length=4000)
     document_id = serializers.IntegerField(required=False, allow_null=True)
 
@@ -2565,7 +2571,18 @@ class ChatStreamingView(GenericAPIView[Any]):
 
         doc_id = serializer.validated_data.get("document_id")
 
-        if doc_id:
+        ids = serializer.validated_data.get("document_ids")
+        if ids is not None:
+            if doc_id is not None or len(set(ids)) != len(ids):
+                return HttpResponseBadRequest("Choose one document scope with unique IDs")
+            documents = Document.objects.filter(
+                pk__in=ids,
+                id__in=permitted_document_ids(request.user),
+            )
+            if documents.count() != len(ids):
+                return HttpResponseForbidden("Some documents are unavailable")
+            unrestricted = False
+        elif doc_id is not None:
             try:
                 document = Document.objects.select_related(
                     "root_document__owner",

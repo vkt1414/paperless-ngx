@@ -56,7 +56,7 @@ def test_single_document(client, library):
     assert refs[0]["id"] == 2 and refs[0]["pages"] == [1]
 
 
-@pytest.mark.parametrize("payload", [{}, {"document_ids": []}, {"document_ids": [True]}])
+@pytest.mark.parametrize("payload", [{}, {"document_ids": []}, {"document_ids": [True]}, {"document_ids": list(range(1, 12))}])
 def test_empty_scope(library, payload):
     handler = object.__new__(app.Handler)
     body = app.json.dumps(payload).encode()

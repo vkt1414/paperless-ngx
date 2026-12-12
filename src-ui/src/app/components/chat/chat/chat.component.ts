@@ -4,6 +4,7 @@ import {
   ElementRef,
   inject,
   Input,
+  Injector,
   OnDestroy,
   OnInit,
   signal,
@@ -12,7 +13,7 @@ import {
 import { FormsModule, ReactiveFormsModule } from '@angular/forms'
 import { NavigationEnd, Router, RouterModule } from '@angular/router'
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap'
-import { filter, map, Subscription } from 'rxjs'
+import { filter, forkJoin, map, Subscription } from 'rxjs'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { MarkdownPipe } from 'src/app/pipes/markdown.pipe'
 import {
@@ -23,6 +24,9 @@ import {
   parseChatResponse,
 } from 'src/app/services/chat.service'
 import { pngxPopperOptions } from 'src/app/utils/popper-options'
+
+import { DocumentListViewService } from 'src/app/services/document-list-view.service'
+import { DocumentService } from 'src/app/services/rest/document.service'
 
 const SLOW_RESPONSE_DELAY_MS = 8000
 const TYPEWRITER_MIN_DURATION_MS = 750
@@ -46,6 +50,43 @@ const TYPEWRITER_INTERVAL_MS = 16
 export class ChatComponent implements OnInit, OnDestroy {
   @Input() readerId?: number
   private navigation?: Subscription
+  private injector = inject(Injector)
+  private scopeRequest?: Subscription
+  readonly inList = signal(false)
+  readonly scope = signal<{ id: number; title: string }[]>([])
+  readonly scopeStatus = signal('')
+  readonly scopeLabel = signal('')
+  readonly confirmScope = signal(false)
+
+  private loadScope(): void {
+    this.scopeRequest?.unsubscribe()
+    this.scope.set([])
+    this.scopeStatus.set('Loading documents…')
+    const list = this.injector.get(DocumentListViewService)
+    const docs = this.injector.get(DocumentService)
+    if (list.isReloading || list.error) {
+      this.scopeStatus.set('Wait for the document list to load, then reopen chat.')
+      return
+    }
+    if (list.selectedCount > 10 || (list.allSelected && list.excluded.size)) {
+      this.scopeStatus.set('Select up to 10 documents individually or clear the selection.')
+      return
+    }
+    const selected = list.hasSelection && !list.allSelected
+    this.confirmScope.set(!list.hasSelection && !list.filterRules?.length)
+    this.scopeLabel.set(list.hasSelection ? 'Selected documents' : 'First results in list order')
+    const request = selected
+      ? forkJoin([...list.selected].map(id => docs.get(id, null, 'id,title')))
+      : docs.listFiltered(1, 10, list.sortField, list.sortReverse, list.filterRules,
+          { fields: 'id,title' }).pipe(map(result => result.results.slice(0, 10)))
+    this.scopeRequest = request.subscribe({
+      next: rows => {
+        this.scope.set(rows.map(({ id, title }) => ({ id, title })))
+        this.scopeStatus.set(rows.length ? '' : 'No matching documents.')
+      },
+      error: () => this.scopeStatus.set('Could not load the documents. Reopen chat to retry.'),
+    })
+  }
   @ViewChild('log') log?: ElementRef<HTMLElement>
   readonly messages = signal<ChatMessage[]>([])
   readonly loading = signal(false)
@@ -121,6 +162,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.scopeRequest?.unsubscribe()
     this.navigation?.unsubscribe()
     this.stopStreaming()
     this.cancelTypewriter()
@@ -135,12 +177,23 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   private updateDocumentId(url: string): void {
     const docIdRe = url.match(/^\/documents\/(\d+)/)
-    this.documentId.set(docIdRe ? +docIdRe[1] : undefined)
+    const id = docIdRe ? +docIdRe[1] : undefined
+    const list = /^\/(documents\/?|view\/\d+\/?)(?:[?#]|$)/.test(url)
+    if (this.inList() !== list || this.documentId() !== id) {
+      this.scopeRequest?.unsubscribe()
+      this.stopStreaming()
+      this.messages.set([])
+      this.input.set('')
+      this.scope.set([])
+    }
+    this.inList.set(list)
+    this.documentId.set(id)
   }
 
   sendMessage(): void {
     if (this.loading() || !this.input().trim()) return
 
+    if (this.inList() && (!this.scope().length || this.confirmScope())) return
     const userMessage: ChatMessage = { role: 'user', content: this.input() }
     this.messages.update((messages) => [...messages, userMessage])
     this.scrollToBottom()
@@ -162,7 +215,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     let lastVisibleContent = ''
 
     this.streamSubscription = this.chatService
-      .streamChat(this.documentId(), this.input())
+      .streamChat(this.inList() ? this.scope().map(d => d.id) : this.documentId(), this.input())
       .subscribe({
         next: (chunk) => {
           this.clearSlowResponse()
@@ -210,6 +263,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   clearChat(): void {
+    if (this.inList()) this.loadScope()
     this.stopStreaming()
     this.messages.set([])
     setTimeout(() => this.chatInput?.nativeElement.focus())
@@ -307,8 +361,9 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   public onOpenChange(open: boolean): void {
     if (open) {
+      if (this.inList() && !this.messages().length) this.loadScope()
       setTimeout(() => {
-        this.chatInput.nativeElement.focus()
+        this.chatInput?.nativeElement.focus()
       }, 10)
     }
   }

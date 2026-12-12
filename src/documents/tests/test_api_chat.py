@@ -9,6 +9,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
+from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
 from paperless_testing.permissions import grant_global
 
@@ -30,6 +31,31 @@ class TestChatStreamingViewInputValidation(APITestCase):
         m = mock.MagicMock()
         m.ai_enabled = True
         return m
+
+    def test_document_list_scope(self) -> None:
+        selected = [DocumentFactory().pk for _ in range(2)]
+        DocumentFactory()
+        with (
+            mock.patch("documents.views.AIConfig", return_value=self._mock_ai_enabled()),
+            mock.patch("paperless_ai.chat.stream_chat_with_documents") as stream,
+        ):
+            for ids in ([], [1, 1], list(range(1, 12))):
+                response = self.client.post(
+                    "/api/documents/chat/", {"q": "Compare", "document_ids": ids}, format="json",
+                )
+                assert response.status_code == 400
+            response = self.client.post(
+                "/api/documents/chat/", {"q": "Compare", "document_ids": [99999999]}, format="json",
+            )
+            assert response.status_code == 403
+            stream.assert_not_called()
+            response = self.client.post(
+                "/api/documents/chat/", {"q": "Compare", "document_ids": selected}, format="json",
+            )
+            assert response.status_code == 200
+            kwargs = stream.call_args.kwargs
+            assert set(kwargs["documents"].values_list("pk", flat=True)) == set(selected)
+            assert not kwargs["unrestricted"]
 
     def test_oversized_question_is_rejected(self) -> None:
         with mock.patch(

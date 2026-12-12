@@ -4,7 +4,9 @@ import { ElementRef } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { NavigationEnd, Router } from '@angular/router'
 import { RouterTestingModule } from '@angular/router/testing'
-import { Subject } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
+import { DocumentListViewService } from 'src/app/services/document-list-view.service'
+import { DocumentService } from 'src/app/services/rest/document.service'
 import {
   CHAT_METADATA_DELIMITER,
   ChatService,
@@ -26,6 +28,11 @@ describe('ChatComponent', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
+        { provide: DocumentListViewService, useValue: {
+          sortField: 'created', sortReverse: true, filterRules: [{}],
+          selected: new Set(), selectedCount: 0,
+        } },
+        { provide: DocumentService, useValue: { listFiltered: jest.fn(), get: jest.fn() } },
       ],
     }).compileComponents()
 
@@ -419,5 +426,48 @@ describe('ChatComponent', () => {
     const link = el.querySelector('.chat-markdown a')
     expect(link?.textContent).toBe('View original document')
     expect(link?.nextElementSibling?.textContent).toBe('(otherdomain.example)')
+  })
+  it('freezes the first ten filtered results in sort order until reset', () => {
+    const docs = TestBed.inject(DocumentService)
+    const rows = Array.from({ length: 12 }, (_, i) => ({ id: 20 - i, title: 'Doc' }))
+    ;(docs.listFiltered as jest.Mock).mockReturnValue(of({ results: rows }))
+    routerEvents$.next(new NavigationEnd(1, '/documents', '/documents'))
+    component.onOpenChange(true)
+    expect(docs.listFiltered).toHaveBeenCalledWith(1, 10, 'created', true, [{}], { fields: 'id,title' })
+    component.input.set('Compare')
+    component.sendMessage()
+    expect(chatService.streamChat).toHaveBeenCalledWith(rows.slice(0, 10).map(d => d.id), 'Compare')
+    component.onOpenChange(true)
+    expect(docs.listFiltered).toHaveBeenCalledTimes(1)
+    component.clearChat()
+    expect(docs.listFiltered).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps manually selected IDs and rejects too many', () => {
+    const docs = TestBed.inject(DocumentService)
+    const list = TestBed.inject(DocumentListViewService)
+    Object.assign(list, { hasSelection: true, selected: new Set([9, 3]), selectedCount: 2 })
+    ;(docs.get as jest.Mock).mockImplementation(id => of({ id, title: 'Doc' }))
+    routerEvents$.next(new NavigationEnd(1, '/view/1', '/view/1'))
+    component.onOpenChange(true)
+    expect(component.scope().map(d => d.id)).toEqual([9, 3])
+    Object.assign(list, { selectedCount: 11 })
+    component.onOpenChange(true)
+    component.input.set('Test')
+    component.sendMessage()
+    expect(chatService.streamChat).not.toHaveBeenCalled()
+  })
+
+  it('never sends a broad query on missing results or before confirmation', () => {
+    const docs = TestBed.inject(DocumentService)
+    Object.assign(TestBed.inject(DocumentListViewService), { filterRules: [] })
+    routerEvents$.next(new NavigationEnd(1, '/documents', '/documents'))
+    for (const response of [of({ results: [] }), throwError(() => Error()), of({ results: [{ id: 1 }] })]) {
+      ;(docs.listFiltered as jest.Mock).mockReturnValue(response)
+      component.onOpenChange(true)
+      component.input.set('Test')
+      component.sendMessage()
+      expect(chatService.streamChat).not.toHaveBeenCalled()
+    }
   })
 })

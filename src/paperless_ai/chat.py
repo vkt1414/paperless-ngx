@@ -130,8 +130,11 @@ async def _stream_pageindex_chat(
     import httpx
 
     doc_ids = await sync_to_async(
-        lambda: list(documents.values_list("pk", flat=True)),
+        lambda: list(documents.values_list("pk", flat=True)[:11]),
     )()
+    if len(doc_ids) > 10:
+        yield "Open Documents and filter or select up to 10 documents to chat."
+        return
     if not doc_ids:
         yield "No accessible documents selected."
         return

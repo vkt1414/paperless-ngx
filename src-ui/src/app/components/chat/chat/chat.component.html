@@ -4,7 +4,7 @@
   </section>
 } @else {
 
-<li ngbDropdown class="nav-item" display="dynamic" placement="bottom-end" [popperOptions]="popperOptions" (openChange)="onOpenChange($event)">
+<li ngbDropdown [autoClose]="'outside'" class="nav-item" display="dynamic" placement="bottom-end" [popperOptions]="popperOptions" (openChange)="onOpenChange($event)">
   <button class="btn navbar-action border-0" id="chatDropdown" ngbDropdownToggle aria-label="Chat" i18n-aria-label>
     <pngx-bs-icon width="1.3em" height="1.3em" name="chatSquareDots"></pngx-bs-icon>
   </button>
@@ -30,6 +30,33 @@
       }
     </div>
 
+    @if (!readerId && !documentId() && !inList() && !messages().length) {
+      <div class="px-3 pt-2 small">
+        <a routerLink="/documents">Open Documents</a> to filter or select up to 10 for chat.
+      </div>
+    }
+    @if (inList()) {
+      <div class="border-bottom px-3 py-2 small">
+        @if (scopeStatus()) {
+          <span role="status">{{ scopeStatus() }}</span>
+        } @else {
+          <details [open]="!messages().length">
+            <summary class="fw-semibold">{{ scopeLabel() }} ({{ scope().length }}/10)</summary>
+            <ol class="my-1 ps-3 overflow-auto" style="max-height: 9rem">
+              @for (doc of scope(); track doc.id) {
+                <li class="text-truncate" [title]="doc.title">{{ doc.title || '#' + doc.id }}</li>
+              }
+            </ol>
+          </details>
+          @if (confirmScope()) {
+            <button class="btn btn-sm btn-outline-primary mt-1" type="button" (click)="confirmScope.set(false); chatInput.focus()">Use these documents</button>
+          }
+          @if (messages().length) {
+            <button type="button" class="btn btn-link p-0 small" (click)="clearChat()">New chat with current results</button>
+          }
+        }
+      </div>
+    }
     <div #log class="chat-messages px-2">
       @if (!messages().length) {
         @if (readerId) {
@@ -96,7 +123,7 @@
           [id]="readerId ? 'readerChatInput' : 'chatInput'"
           class="form-control" name="chatInput" type="text"
             [placeholder]="placeholder"
-            [disabled]="loading()"
+            [disabled]="loading() || (inList() && (!scope().length || confirmScope()))"
             [ngModel]="input()"
             (ngModelChange)="input.set($event)"
             (keydown)="searchInputKeyDown($event)"
@@ -106,7 +133,7 @@
             <pngx-bs-icon width="1em" height="1em" name="x-lg"></pngx-bs-icon>
           </button>
         } @else {
-          <button class="btn btn-primary" type="button" (click)="sendMessage()" title="Send" i18n-title aria-label="Send" i18n-aria-label>
+          <button class="btn btn-primary" type="button" [disabled]="inList() && (!scope().length || confirmScope())" (click)="sendMessage()" title="Send" i18n-title aria-label="Send" i18n-aria-label>
             <pngx-bs-icon width="1em" height="1em" name="arrow-return-left"></pngx-bs-icon>
           </button>
         }
