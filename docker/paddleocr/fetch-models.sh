@@ -2,15 +2,22 @@
 # Run on the build host. The worker itself needs no model hub access.
 set -eu
 cd "$(dirname "$0")"
+check() {
+    if command -v sha256sum >/dev/null; then
+        sha256sum -c -
+    else
+        shasum -a 256 -c -
+    fi
+}
 fetch() {
     dir="models/PP-OCRv6_medium_$1"
     mkdir -p "$dir"
     file="$dir/inference.$3"
-    if [ -f "$file" ] && echo "$4  $file" | shasum -a 256 -c - >/dev/null; then
+    if [ -f "$file" ] && echo "$4  $file" | check >/dev/null; then
         return
     fi
     curl -fsSL --retry 3 "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_$1/resolve/$2/inference.$3" -o "$file.part"
-    echo "$4  $file.part" | shasum -a 256 -c -
+    echo "$4  $file.part" | check
     mv "$file.part" "$file"
 }
 det=8e0f56fb2ef86b461d99cfc7ac5c137738985f61

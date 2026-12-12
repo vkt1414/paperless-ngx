@@ -78,6 +78,31 @@ docker compose up -d --build
 docker compose exec pageindex python -c 'import httpx; print(httpx.get("http://localhost:8899/status").json())'
 ```
 
+### Optional PaddleOCR for handwritten scans
+
+From `docker/pageindex`, use the existing Paperless build with the OCR overlay.
+This keeps the PageIndex chat engine and mounts the OCRmyPDF plugin read-only.
+The build host needs curl and sha256sum or shasum. Model downloads are pinned
+and verified. The CPU worker has no published port.
+
+```sh
+sh ../paddleocr/fetch-models.sh
+docker compose -f compose.yaml -f paddleocr.yaml up -d --build --wait
+```
+
+If you already use an override, include it explicitly before `-f paddleocr.yaml`
+on every Compose command. Check the merged settings with `docker compose config`
+locally, especially if you already set `PAPERLESS_OCR_USER_ARGS`. Keep secrets private.
+To disable the plugin, omit the PaddleOCR overlay and recreate the webserver.
+Stop the unused worker separately. Existing documents are not reprocessed.
+
+Paperless keeps the original and creates a searchable PDF when OCR runs.
+The PageIndex sidecar downloads the archive by default. To smoke test, upload
+[Microsoft's handwritten whiteboard photo](https://github.com/Azure-Samples/cognitive-services-sample-data-files/blob/65af3b93cab5f45c76594f3265210646d4b3809e/ComputerVision/Images/handwritten_text.jpg)
+through Paperless, search for `change`, and ask the document chat for the
+first line with its page. Check the transcription against the photo, including
+word boundaries. See the [worker details](../paddleocr/README.md).
+
 Keep the sidecar on a trusted internal network. It relies on Paperless for
 authorization. Never publish its API directly. The standalone stack logs in
 with the configured trial account. For an existing stack, use the example
