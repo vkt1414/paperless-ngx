@@ -192,6 +192,67 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
     return out[:20]
 
 
+# ---------- indexing progress ----------
+# PageIndex submit_document blocks with no progress callback, so we only
+# report what we actually know: state, page count, and elapsed time.
+# No percent, no ETA. The learned seconds-per-page from completed builds
+# is exposed as context, clearly labeled typical, never as a prediction
+# for the document currently indexing.
+
+def pdf_page_count(pdf: Path) -> int | None:
+    try:
+        import fitz  # PyMuPDF
+        with fitz.open(pdf) as doc:
+            return len(doc)
+    except Exception:
+        return None
+
+
+def backfill_page_counts() -> None:
+    """Older registry entries predate page_count; recover it from the
+    stored PDFs so the learned rate works right after deploy."""
+    for pid, entry in list(_registry.items()):
+        if not entry.get("page_count"):
+            count = pdf_page_count(STORE / "pdfs" / f"{pid}.pdf")
+            if count:
+                set_status(int(pid), page_count=count)
+
+
+def learned_seconds_per_page() -> float | None:
+    pages = seconds = 0.0
+    for entry in _registry.values():
+        if entry.get("state") == "ready" and entry.get("page_count") \
+                and entry.get("build_seconds"):
+            pages += entry["page_count"]
+            seconds += entry["build_seconds"]
+    return seconds / pages if pages else None
+
+
+def progress(entry: dict, now: float | None = None) -> dict:
+    """Registry entry plus live progress fields for /status and chat."""
+    out = dict(entry)
+    if entry.get("state") != "indexing" or not entry.get("started_at"):
+        return out
+    elapsed = max(0.0, (now or time.time()) - entry["started_at"])
+    out["elapsed_seconds"] = round(elapsed, 1)
+    rate = learned_seconds_per_page()
+    if rate:
+        out["typical_seconds_per_page"] = round(rate, 2)
+    return out
+
+
+def indexing_text(entry: dict) -> str:
+    p = progress(entry)
+    text = f"Indexing '{p.get('title', '?')}'"
+    if p.get("page_count"):
+        text += f", {p['page_count']} pages"
+    if p.get("elapsed_seconds") is not None:
+        text += f", {int(p['elapsed_seconds'])}s elapsed"
+    if p.get("typical_seconds_per_page"):
+        text += f" (typical here: about {p['typical_seconds_per_page']}s/page)"
+    return text + "..."
+
+
 # ---------- Paperless polling / indexing ----------
 
 def _paperless() -> httpx.Client:
@@ -221,6 +282,9 @@ def index_document(doc: dict) -> None:
             pdf = STORE / "pdfs" / f"{pid}.pdf"
             pdf.parent.mkdir(parents=True, exist_ok=True)
             pdf.write_bytes(r.content)
+        count = pdf_page_count(pdf)
+        if count:
+            set_status(pid, page_count=count)
         doc_id = build_tree(pdf)
         set_status(
             pid,
@@ -237,6 +301,7 @@ def index_document(doc: dict) -> None:
 
 def poll_loop() -> None:
     load_registry()
+    backfill_page_counts()
     while True:
         try:
             with _paperless() as client:
@@ -272,11 +337,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._json({"ok": True})
         elif self.path == "/status":
-            self._json(_registry)
+            self._json({pid: progress(e) for pid, e in _registry.items()})
         elif self.path.startswith("/status/"):
             pid = self.path.rsplit("/", 1)[-1]
             entry = _registry.get(pid)
-            self._json(entry or {"state": "unknown"}, 200 if entry else 404)
+            self._json(progress(entry) if entry else {"state": "unknown"},
+                       200 if entry else 404)
         else:
             self._json({"error": "not found"}, 404)
 
@@ -307,8 +373,7 @@ class Handler(BaseHTTPRequestHandler):
         ready = {p: e for p, e in entries.items() if e.get("state") == "ready"}
         pending = {p: e for p, e in entries.items() if e.get("state") != "ready"}
         for pid, e in pending.items():
-            emit({"type": "status",
-                  "text": f"Indexing '{e.get('title', pid)}' ({e.get('state')})..."})
+            emit({"type": "status", "text": indexing_text(e)})
         if not ready:
             emit({"type": "answer",
                   "text": "No indexed documents yet. Indexing is in progress, "
