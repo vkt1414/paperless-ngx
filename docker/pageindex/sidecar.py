@@ -113,13 +113,11 @@ _PAGE_REF_RE = re.compile(
     re.IGNORECASE)
 
 
-def resolve_answer(client, answer: str, ready: dict, *, inline=None) -> tuple[str, list[dict]]:
+def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
     """Resolve each tag within the caller's scope. Keep the adjacent claim
     separate so values from other claims cannot produce highlights here."""
     ids = [e["pageindex_doc_id"] for e in ready.values()]
-    answer = re.sub(r"</?answer>", "", answer, flags=re.I)
     evidence = {}
-    anchors = []
     previous = 0
     claim = ""
     markers = re.compile(f"{_CITE_RE.pattern}|{_PAGE_REF_RE.pattern}", re.I)
@@ -140,8 +138,6 @@ def resolve_answer(client, answer: str, ready: dict, *, inline=None) -> tuple[st
             cites = [{"doc_id": ids[0], "page": int(n)} for n in pages] if len(ids) == 1 else []
         else:
             cites = client.get_citations(tag, doc_id=ids)
-        targets = []
-        anchors.append((marker.start(), targets, claim))
         for cite in cites:
             matches = [pid for pid, e in ready.items()
                        if e["pageindex_doc_id"] == cite.get("doc_id")]
@@ -151,42 +147,28 @@ def resolve_answer(client, answer: str, ready: dict, *, inline=None) -> tuple[st
             page = cite["page"]
             if not 1 <= page <= (ready[pid].get("page_count") or 0):
                 continue
-            if (pid, page) not in targets:
-                targets.append((pid, page))
-                evidence.setdefault(pid, {}).setdefault(page, [])
+            evidence.setdefault(pid, {}).setdefault(page, []).append(claim)
 
-    # Keep the answer readable for older clients. Offsets count JS UTF-16
-    # units, including emoji, after removing tags and normalizing spaces.
-    def clean_text(raw):
-        text = re.sub(r"[ \t]{2,}", " ", markers.sub("", raw))
-        return re.sub(r" +([.,;:])", r"\1", text).strip()
-
-    clean = clean_text(answer)
-    single = len(ready) == len(anchors) == 1 and len(anchors[0][1]) == 1
-    for start, targets, snippet in anchors:
-        offset = len(clean_text(answer[:start]).encode("utf-16-le")) // 2
-        if not targets and inline is not None:
-            inline.append({"offset": offset})
-        for pid, page in targets:
-            boxes = find_boxes(int(pid), [page], snippet,
-                               prose=clean if single else snippet)
-            page_boxes = evidence[pid][page]
-            indices = []
-            for box in boxes:
-                if box not in page_boxes:
-                    page_boxes.append(box)
-                indices.append(page_boxes.index(box))
-            if inline is not None:
-                inline.append({"offset": offset, "id": int(pid), "page": page,
-                               "indices": indices})
-    refs = [{"id": int(pid), "title": ready[pid]["title"],
-             "pages": list(claims),
-             "highlights": [box for boxes in claims.values() for box in boxes]}
-            for pid, claims in evidence.items()]
-    return clean, refs
+    # A single trailing citation often covers a whole list. Only widen the
+    # search when there is one document, one page and no competing markers.
+    clean = markers.sub("", answer)
+    clean = re.sub(r"</?answer>", "", clean, flags=re.I)
+    single = (len(ready) == 1 and sum(map(len, evidence.values())) == 1
+              and len(list(markers.finditer(answer))) == 1)
+    refs = []
+    for pid, claims in evidence.items():
+        boxes = []
+        for page, snippets in claims.items():
+            context = "\n".join(snippets)
+            boxes.extend(find_boxes(int(pid), [page], context,
+                                    prose=clean if single else context))
+        refs.append({"id": int(pid), "title": ready[pid]["title"],
+                     "pages": list(claims), "highlights": boxes})
+    clean = re.sub(r"[ \t]{2,}", " ", clean)
+    return re.sub(r" +([.,;:])", r"\1", clean).strip(), refs
 
 
-def ask(question: str, ready: dict) -> tuple[str, list[dict], list[dict]]:
+def ask(question: str, ready: dict) -> tuple[str, list[dict]]:
     client = _client()
     ids = [e["pageindex_doc_id"] for e in ready.values()]
     answer = client.chat(
@@ -197,9 +179,7 @@ def ask(question: str, ready: dict) -> tuple[str, list[dict], list[dict]]:
     )
     if not isinstance(answer, str):
         answer = "".join(map(str, answer))
-    inline = []
-    text, refs = resolve_answer(client, answer, ready, inline=inline)
-    return text, refs, inline
+    return resolve_answer(client, answer, ready)
 
 
 def highlight_candidates(answer: str) -> list[str]:
@@ -315,13 +295,12 @@ def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None) -> list[d
             w, h = page.rect.width, page.rect.height
             words = page.get_text("words", sort=True)
             spans = [unique_span(words, cand) for cand in cands]
-            exact_count = len(spans)
             if not any(spans) or (prose and "\n" in prose):
                 occupied = {w[5:8] for span in spans for w in span}
                 for phrase in prose_spans(words, answer if prose is None else prose):
                     if occupied.isdisjoint(w[5:8] for w in phrase):
                         spans.append(phrase)
-            for index, span in enumerate(spans):
+            for span in spans:
                 lines = {}
                 for word in span:
                     line = word[5:7]
@@ -330,8 +309,7 @@ def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None) -> list[d
                     rect = (line_rect * page.rotation_matrix) & page.rect
                     if rect.is_empty:
                         continue
-                    out.append({"page": page_no, "match": "exact" if index < exact_count else "phrase",
-                                "text": " ".join(v[4] for v in span).strip(".,;:()[]"),
+                    out.append({"page": page_no, "text": " ".join(v[4] for v in span).strip(".,;:()[]"),
                                 "box": [round(v / scale, 5) for v, scale in
                                         zip(rect, (w, h, w, h))]})
     return out[:20]
@@ -590,19 +568,17 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exception(value)
             emit({"type": "error", "text": "PageIndex chat failed."})
             return
-        answer, refs, inline = value
+        answer, refs = value
         with _lock:
             changed = any(_registry.get(pid) != entry for pid, entry in ready.items())
         if changed:
             emit({"type": "answer", "text": "Documents changed. Please retry."})
             return
         emit({"type": "status", "text": f"Done in {int(time.time() - started)}s"})
-        if not inline:
-            inline.append({"offset": len(answer.encode("utf-16-le")) // 2})
         if pending:
             answer += f"\n\n_{len(pending)} document(s) were unavailable for this answer._"
         emit({"type": "answer", "text": answer})
-        emit({"type": "references", "references": refs, "inline": inline})
+        emit({"type": "references", "references": refs})
 
 
 def main() -> None:

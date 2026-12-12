@@ -160,15 +160,3 @@ def test_ambiguous_or_paraphrased_prose_is_not_boxed():
     assert not list(app.prose_spans(words * 2, phrase))
     assert not list(app.prose_spans(words, "A letter is needed for renewal"))
     assert not list(app.prose_spans(words, "Annual membership\nrenewal requires"))
-
-
-def test_inline_positions_and_same_page_claims(client, library):
-    inline = []
-    text, refs = app.resolve_answer(
-        client, "😀  8 h (page 1). 48 h (page 1). 40 h (page 1). (page 7)",
-        {"1": library["1"]}, inline=inline)
-    assert text == "😀 8 h. 48 h. 40 h."
-    assert [item["offset"] for item in inline] == [6, 12, 18, 19]
-    assert [item.get("indices") for item in inline] == [[0], [1], [], None]
-    assert [box["text"] for box in refs[0]["highlights"]] == ["8 h", "48 h"]
-    assert inline[-1] == {"offset": 19}

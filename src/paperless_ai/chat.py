@@ -141,7 +141,6 @@ async def _stream_pageindex_chat(
     ).rstrip("/")
     timeout = httpx.Timeout(connect=5.0, read=3600.0, write=30.0, pool=5.0)
     references: list[dict[str, int | str]] = []
-    inline = []
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
             "POST",
@@ -163,11 +162,7 @@ async def _stream_pageindex_chat(
                     return
                 elif kind == "references":
                     references = event.get("references", [])
-                    inline = event.get("inline", [])
-    if inline:
-        metadata = {"references": references, "inline": inline}
-        yield CHAT_METADATA_DELIMITER + json.dumps(metadata, separators=(",", ":"))
-    elif references:
+    if references:
         yield _format_chat_metadata_trailer(references)
 
 

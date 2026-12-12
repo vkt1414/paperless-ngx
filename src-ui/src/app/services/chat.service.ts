@@ -12,24 +12,9 @@ export interface ChatMessage {
   content: string
   isStreaming?: boolean
   references?: ChatReference[]
-  badges?: CitationBadge[]
-}
-
-export interface CitationBadge {
-  offset: number
-  reference?: ChatReference
-  page?: number
-}
-
-interface InlineMarker {
-  offset: number
-  id?: number
-  page?: number
-  indices?: number[]
 }
 
 export interface ChatHighlight {
-  match?: 'exact' | 'phrase'
   page: number
   text?: string
   box: [number, number, number, number]
@@ -50,7 +35,6 @@ export class CitationNavigation {
 export interface ParsedChatResponse {
   content: string
   references?: ChatReference[]
-  badges?: CitationBadge[]
 }
 
 export const CHAT_METADATA_DELIMITER = '\n\n__PAPERLESS_CHAT_METADATA__'
@@ -93,23 +77,10 @@ export function parseChatResponse(response: string): ParsedChatResponse {
   try {
     const metadata = JSON.parse(metadataString) as {
       references?: ChatReference[]
-      inline?: InlineMarker[]
     }
 
-    const content = collapseChatStatus(response.slice(0, delimiterIndex))
-    // Status lines precede the answer and collapse into a single timer.
-    const start = response.startsWith(CHAT_STATUS_PREFIX) ? content.indexOf('\n') + 1 : 0
-    const badges = metadata.inline?.map(({ offset, id, page, indices }) => {
-      const ref = metadata.references?.find(r => r.id === id && r.pages?.includes(page))
-      const highlights = ref?.highlights?.filter(h => h.page === page)
-        .filter((_, i) => indices?.includes(i)) ?? []
-      return {
-        offset: start + offset, page,
-        reference: ref ? { ...ref, highlights } : undefined,
-      }
-    })
     return {
-      content, badges,
+      content: collapseChatStatus(response.slice(0, delimiterIndex)),
       references: metadata.references ?? [],
     }
   } catch {
