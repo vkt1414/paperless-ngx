@@ -149,15 +149,21 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
                 continue
             evidence.setdefault(pid, {}).setdefault(page, []).append(claim)
 
+    # A single trailing citation often covers a whole list. Only widen the
+    # search when there is one document, one page and no competing markers.
+    clean = markers.sub("", answer)
+    clean = re.sub(r"</?answer>", "", clean, flags=re.I)
+    single = (len(ready) == 1 and sum(map(len, evidence.values())) == 1
+              and len(list(markers.finditer(answer))) == 1)
     refs = []
     for pid, claims in evidence.items():
         boxes = []
         for page, snippets in claims.items():
-            boxes.extend(find_boxes(int(pid), [page], " ".join(snippets)))
+            context = "\n".join(snippets)
+            boxes.extend(find_boxes(int(pid), [page], context,
+                                    prose=clean if single else context))
         refs.append({"id": int(pid), "title": ready[pid]["title"],
                      "pages": list(claims), "highlights": boxes})
-    clean = markers.sub("", answer)
-    clean = re.sub(r"</?answer>", "", clean, flags=re.I)
     clean = re.sub(r"[ \t]{2,}", " ", clean)
     return re.sub(r" +([.,;:])", r"\1", clean).strip(), refs
 
@@ -231,7 +237,44 @@ def unique_span(words, candidate):
     return match
 
 
-def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
+def prose_spans(words, text):
+    """Find distinctive, contiguous phrases. Never join PDF blocks or bullets."""
+    def token(value):
+        return value.strip('.,;:()[]“”"').casefold()
+
+    tokens = [token(w[4]) for w in words]
+    positions = {}
+    for i, value in enumerate(tokens):
+        if value:
+            positions.setdefault(value, []).append(i)
+    candidates = []
+    for line in text[:8000].replace("**", "").splitlines():
+        parts = [token(part) for part in line.split()]
+        for i in range(len(parts) - 3):
+            starts = positions.get(parts[i], [])
+            if len(starts) > 64:
+                continue
+            for size in range(2, min(24, len(parts) - i) + 1):
+                starts = [j for j in starts if j + size <= len(words)
+                          and words[j][5] == words[j + size - 1][5]
+                          and tokens[j + size - 1] == parts[i + size - 1]]
+                if not starts:
+                    break
+                if len(starts) == 1 and size >= 4:
+                    phrase = parts[i:i + size]
+                    if sum(len(t) >= 5 and t.isalpha() for t in phrase) >= 2:
+                        candidates.append((size, starts[0]))
+    used = set()
+    for size, start in sorted(candidates, reverse=True):
+        indices = range(start, start + size)
+        if used.isdisjoint(indices):
+            used.update(indices)
+            yield words[start:start + size]
+        if len(used) >= 80:
+            break
+
+
+def find_boxes(pid: int, pages: list[int], answer: str, *, prose=None) -> list[dict]:
     """Highlight boxes: locate answer values in the PDF text layer on
     cited pages. Deterministic, no vision model. Returns page + box
     fractions (x0,y0,x1,y1 in 0..1) for a frontend overlay."""
@@ -251,8 +294,13 @@ def find_boxes(pid: int, pages: list[int], answer: str) -> list[dict]:
             page = doc[page_no - 1]
             w, h = page.rect.width, page.rect.height
             words = page.get_text("words", sort=True)
-            for cand in cands:
-                span = unique_span(words, cand)
+            spans = [unique_span(words, cand) for cand in cands]
+            if not any(spans) or (prose and "\n" in prose):
+                occupied = {w[5:8] for span in spans for w in span}
+                for phrase in prose_spans(words, answer if prose is None else prose):
+                    if occupied.isdisjoint(w[5:8] for w in phrase):
+                        spans.append(phrase)
+            for span in spans:
                 lines = {}
                 for word in span:
                     line = word[5:7]

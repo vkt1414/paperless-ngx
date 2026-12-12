@@ -136,3 +136,27 @@ def test_split_word_and_wrapped_quote(library):
 def test_numeric_boundaries(library):
     assert not app.find_boxes(1, [1], '"4 8 h and 8 h"')
     assert not app.find_boxes(1, [1], '"8 h and 4 0 h"')
+
+
+def test_page_13_list_citation(client, library):
+    with pymupdf.open() as doc:
+        for _ in range(13):
+            page = doc.new_page()
+        page.insert_text((60, 150), "Annual membership renewal requires written confirmation.")
+        page.insert_text((60, 230), "The final section covers regional notices.")
+        doc.save(app.STORE / "pdfs" / "5.pdf")
+    ready = {"5": dict(title="Policy", pageindex_doc_id="pi-5", page_count=13)}
+    answer = ("- **Annual membership** renewal requires written confirmation.\n"
+              "- Notices are also discussed. (page 13)")
+    _, refs = app.resolve_answer(client, answer, ready)
+    box, = refs[0]["highlights"]
+    assert box["page"] == 13 and box["text"].startswith("Annual membership")
+    assert not app.find_boxes(5, [12], answer)
+
+
+def test_ambiguous_or_paraphrased_prose_is_not_boxed():
+    phrase = "Annual membership renewal requires written confirmation"
+    words = [(0, 0, 1, 1, token, 0, 0, i) for i, token in enumerate(phrase.split())]
+    assert not list(app.prose_spans(words * 2, phrase))
+    assert not list(app.prose_spans(words, "A letter is needed for renewal"))
+    assert not list(app.prose_spans(words, "Annual membership\nrenewal requires"))
