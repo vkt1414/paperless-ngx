@@ -155,6 +155,18 @@ def resolve_answer(client, answer: str, ready: dict) -> tuple[str, list[dict]]:
     clean = re.sub(r"</?answer>", "", clean, flags=re.I)
     single = (len(ready) == 1 and sum(map(len, evidence.values())) == 1
               and len(list(markers.finditer(answer))) == 1)
+    # A final attribution can be prose instead of a tag. Preserve its
+    # wording and link only an explicit, unambiguous single-document page.
+    if not evidence and len(ready) == 1 and not markers.search(answer):
+        prose = clean.replace("**", "")
+        pages = re.findall(r"\bfrom\s+page\s+(\d{1,6})\s+of\b", prose, re.I)
+        if len(pages) == 1 and len(re.findall(r"\bpages?\s+\d", prose, re.I)) == 1:
+            pid, entry = next(iter(ready.items()))
+            page = int(pages[0])
+            if 1 <= page <= (entry.get("page_count") or 0):
+                evidence[pid] = {page: [clean]}
+                single = True
+
     refs = []
     for pid, claims in evidence.items():
         boxes = []

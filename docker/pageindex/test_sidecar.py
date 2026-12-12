@@ -160,3 +160,14 @@ def test_ambiguous_or_paraphrased_prose_is_not_boxed():
     assert not list(app.prose_spans(words * 2, phrase))
     assert not list(app.prose_spans(words, "A letter is needed for renewal"))
     assert not list(app.prose_spans(words, "Annual membership\nrenewal requires"))
+
+
+def test_explicit_prose_attribution(client, library):
+    answer = "These details are from **page 2** of the document."
+    ready = {"1": library["1"]}
+    text, refs = app.resolve_answer(client, answer, ready)
+    assert text == answer
+    assert refs[0]["pages"] == [2]
+    assert not app.resolve_answer(client, answer, library)[1]
+    for invalid in ("See page 2.", "From page 3 of this file.", "Page 1. " + answer):
+        assert not app.resolve_answer(client, invalid, ready)[1]
