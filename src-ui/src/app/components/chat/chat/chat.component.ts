@@ -22,6 +22,8 @@ import {
   CitationNavigation,
   parseChatResponse,
 } from 'src/app/services/chat.service'
+import { ReaderHistoryService } from 'src/app/services/reader-history.service'
+import { SettingsService } from 'src/app/services/settings.service'
 import { pngxPopperOptions } from 'src/app/utils/popper-options'
 
 const SLOW_RESPONSE_DELAY_MS = 8000
@@ -81,6 +83,8 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.expandedReferences.update((expanded) => new Set(expanded).add(message))
   }
 
+  readonly history = inject(ReaderHistoryService)
+  private settings = inject(SettingsService)
   private chatService: ChatService = inject(ChatService)
   private router: Router = inject(Router)
 
@@ -105,7 +109,13 @@ export class ChatComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     if (this.readerId) {
       this.documentId.set(this.readerId)
-      this.messages.set(this.chatService.readerHistory.get(this.readerId) ?? [])
+      this.messages.set(this.history.open(this.settings.currentUser()?.id, this.readerId))
+      this.navigation = this.history.expired.subscribe((id) => {
+        if (id === this.readerId) {
+          this.messages.set([])
+          this.expandedReferences.set(new Set())
+        }
+      })
       this.scrollToBottom()
       return
     }
@@ -125,12 +135,6 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.stopStreaming()
     this.cancelTypewriter()
     this.clearSlowResponse()
-    if (this.readerId) {
-      const history = this.chatService.readerHistory
-      history.delete(this.readerId)
-      if (this.messages().length) history.set(this.readerId, this.messages().slice(-60))
-      if (history.size > 20) history.delete(history.keys().next().value)
-    }
   }
 
   private updateDocumentId(url: string): void {
@@ -143,6 +147,7 @@ export class ChatComponent implements OnInit, OnDestroy {
 
     const userMessage: ChatMessage = { role: 'user', content: this.input() }
     this.messages.update((messages) => [...messages, userMessage])
+    if (this.readerId) this.history.save(this.readerId, this.messages())
     this.scrollToBottom()
 
     const assistantMessage: ChatMessage = {
@@ -188,6 +193,14 @@ export class ChatComponent implements OnInit, OnDestroy {
           this.finishStreaming(assistantMessage)
         },
         complete: () => {
+          // Save the complete response even if the user refreshes during animation.
+          if (this.readerId && lastVisibleContent) {
+            this.history.save(this.readerId, this.messages().map((m) =>
+              m === assistantMessage
+                ? { ...m, content: lastVisibleContent, isStreaming: false }
+                : m
+            ))
+          }
           // let the typewriter catch up before hiding the cursor
           this.streamFinished = true
           if (!this.typewriterActive) this.finishStreaming(assistantMessage)
@@ -212,6 +225,8 @@ export class ChatComponent implements OnInit, OnDestroy {
   clearChat(): void {
     this.stopStreaming()
     this.messages.set([])
+    this.expandedReferences.set(new Set())
+    if (this.readerId) this.history.save(this.readerId, [])
     setTimeout(() => this.chatInput?.nativeElement.focus())
   }
 

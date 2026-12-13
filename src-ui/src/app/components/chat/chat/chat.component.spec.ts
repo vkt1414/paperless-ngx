@@ -10,6 +10,8 @@ import {
   ChatService,
   CitationNavigation,
 } from 'src/app/services/chat.service'
+import { ReaderHistoryService } from 'src/app/services/reader-history.service'
+import { SettingsService } from 'src/app/services/settings.service'
 import { ChatComponent } from './chat.component'
 
 describe('ChatComponent', () => {
@@ -26,6 +28,7 @@ describe('ChatComponent', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
+        { provide: SettingsService, useValue: { currentUser: () => ({ id: 7 }) } },
       ],
     }).compileComponents()
 
@@ -50,7 +53,9 @@ describe('ChatComponent', () => {
   })
 
   it('restores only the active reader conversation and scopes requests to its document', () => {
-    chatService.readerHistory.set(42, [{role: 'user', content: 'Earlier question'}])
+    const history = TestBed.inject(ReaderHistoryService)
+    history.open(7, 42)
+    history.save(42, [{role: 'user', content: 'Earlier question'}])
     const reader = TestBed.createComponent(ChatComponent)
     reader.componentRef.setInput('readerId', 42)
     reader.detectChanges()
@@ -59,12 +64,32 @@ describe('ChatComponent', () => {
     reader.componentInstance.sendMessage()
     expect(chatService.streamChat).toHaveBeenCalledWith(42, 'Quote the heading')
     reader.destroy()
-    expect(chatService.readerHistory.get(42).at(-1).content).toBe('Quote the heading')
+    expect(history.open(7, 42).at(-1).content).toBe('Quote the heading')
     const other = TestBed.createComponent(ChatComponent)
     other.componentRef.setInput('readerId', 43)
     other.detectChanges()
     expect(other.componentInstance.messages()).toEqual([])
     other.destroy()
+  })
+
+  it('saves the full response with citations before animation finishes and clears it immediately', () => {
+    const reader = TestBed.createComponent(ChatComponent)
+    reader.componentRef.setInput('readerId', 44)
+    reader.detectChanges()
+    reader.componentInstance.input.set('Where?')
+    reader.componentInstance.sendMessage()
+    const references = [{ id: 44, title: 'Sample', pages: [2] }]
+    mockStream$.next('Complete answer' + CHAT_METADATA_DELIMITER + JSON.stringify({ references }))
+    mockStream$.complete()
+    const refreshed = new ReaderHistoryService()
+    expect(refreshed.open(7, 44).at(-1)).toMatchObject({
+      content: 'Complete answer', isStreaming: false, references,
+    })
+    reader.detectChanges()
+    reader.nativeElement.querySelector('button.btn-link').click()
+    reader.destroy()
+    expect(new ReaderHistoryService().open(7, 44)).toEqual([])
+    refreshed.ngOnDestroy()
   })
 
   it('should update documentId on initialization', () => {

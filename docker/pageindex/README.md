@@ -154,7 +154,17 @@ citations even if you prefer a native viewer when editing.
 
 Drag the divider or focus it and use the arrow keys to adjust chat width.
 Hide chat keeps the current conversation running. The browser remembers
-chat width and visibility. The reader keeps up to 60 messages per previously opened document
-for 20 documents in memory. Reloading clears this history. Changing documents
-or leaving reading mode stops a streaming answer. Earlier messages are for
-display only and are not sent as context with subsequent questions.
+chat width and visibility.
+
+The reader keeps up to 60 messages per document for the 20 most recently
+updated conversations. Questions, completed answers and page references
+are saved in browser session storage for this account and tab. Refreshing
+restores them. Clear chat removes the current conversation. Each conversation
+expires after 24 hours without a new message. Signing out through the user
+menu clears all reader conversations in this tab. History does not sync to
+other devices. Closing the tab normally ends the session, though browsers
+can restore sessions. On shared devices, clear chats before leaving.
+
+Reloading, switching documents or leaving reading mode stops a streaming
+answer. Earlier messages are for display only and are not sent as context
+with subsequent questions.

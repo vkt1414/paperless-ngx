@@ -23,13 +23,25 @@
           <ng-container i18n>Ask about your documents</ng-container>
         }
       </span>
-      @if (messages().length) {
+      @if (!readerId && messages().length) {
         <button class="btn btn-sm btn-link text-muted ms-auto p-0" type="button" (click)="clearChat()" title="Clear chat" i18n-title>
           <pngx-bs-icon width="1em" height="1em" name="arrow-counterclockwise"></pngx-bs-icon>
         </button>
       }
     </div>
 
+    @if (readerId) {
+      <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-1 small text-muted border-bottom">
+        @if (history.memoryOnly()) {
+          <span i18n>History unavailable after refresh</span>
+        } @else {
+          <span i18n>This tab · Clears after 24 h of inactivity</span>
+        }
+        @if (messages().length) {
+          <button class="btn btn-link btn-sm text-nowrap p-0" type="button" (click)="clearChat()" i18n>Clear chat</button>
+        }
+      </div>
+    }
     <div #log class="chat-messages px-2">
       @if (!messages().length) {
         @if (readerId) {

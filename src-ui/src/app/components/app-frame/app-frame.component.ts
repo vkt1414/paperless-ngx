@@ -63,6 +63,7 @@ import { ToastService } from 'src/app/services/toast.service'
 import { UploadDocumentsService } from 'src/app/services/upload-documents.service'
 import { WebsocketStatusService } from 'src/app/services/websocket-status.service'
 import { environment } from 'src/environments/environment'
+import { ReaderHistoryService } from 'src/app/services/reader-history.service'
 import { ChatComponent } from '../chat/chat/chat.component'
 import { SwitchComponent } from '../common/input/switch/switch.component'
 import { BrandMarkComponent } from '../common/logo/brand-mark/brand-mark.component'
@@ -115,6 +116,7 @@ export class AppFrameComponent
   savedViewService = inject(SavedViewService)
   private remoteVersionService = inject(RemoteVersionService)
   settingsService = inject(SettingsService)
+  private readerHistory = inject(ReaderHistoryService)
   tasksService = inject(TasksService)
   private readonly toastService = inject(ToastService)
   private readonly taskNotifications = inject(TaskNotificationService)
@@ -173,6 +175,7 @@ export class AppFrameComponent
   }
 
   ngOnInit(): void {
+    this.readerHistory.initialize(this.settingsService.currentUser()?.id)
     this.websocketStatusService
       .onBulkOperationStatus()
       .pipe(
@@ -625,6 +628,7 @@ export class AppFrameComponent
   }
 
   onLogout() {
+    this.readerHistory.clearAll()
     this.openDocumentsService.closeAll()
   }
 
