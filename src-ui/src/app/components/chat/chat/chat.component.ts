@@ -26,6 +26,8 @@ import { ReaderHistoryService } from 'src/app/services/reader-history.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { pngxPopperOptions } from 'src/app/utils/popper-options'
 
+import { IndexStatusComponent } from './index-status.component'
+
 const SLOW_RESPONSE_DELAY_MS = 8000
 const TYPEWRITER_MIN_DURATION_MS = 750
 const TYPEWRITER_MAX_DURATION_MS = 3000
@@ -34,6 +36,7 @@ const TYPEWRITER_INTERVAL_MS = 16
 @Component({
   selector: 'pngx-chat',
   imports: [
+    IndexStatusComponent,
     FormsModule,
     NgTemplateOutlet,
     ReactiveFormsModule,
@@ -47,6 +50,8 @@ const TYPEWRITER_INTERVAL_MS = 16
 })
 export class ChatComponent implements OnInit, OnDestroy {
   @Input() readerId?: number
+  @Input() readerModified?: string
+  readonly ready = signal(false)
   private navigation?: Subscription
   @ViewChild('log') log?: ElementRef<HTMLElement>
   readonly messages = signal<ChatMessage[]>([])
@@ -143,7 +148,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   sendMessage(): void {
-    if (this.loading() || !this.input().trim()) return
+    if ((this.readerId && !this.ready()) || this.loading() || !this.input().trim()) return
 
     const userMessage: ChatMessage = { role: 'user', content: this.input() }
     this.messages.update((messages) => [...messages, userMessage])

@@ -9,6 +9,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
+from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
 from paperless_testing.permissions import grant_global
 
@@ -30,6 +31,36 @@ class TestChatStreamingViewInputValidation(APITestCase):
         m = mock.MagicMock()
         m.ai_enabled = True
         return m
+
+    def test_index_status_requires_permission_and_current_revision(self) -> None:
+        doc = DocumentFactory(owner=self.user)
+        url = f"/api/documents/chat/?document_id={doc.pk}"
+        with (
+            mock.patch("documents.views.AIConfig", return_value=self._mock_ai_enabled()),
+            mock.patch("paperless_ai.chat._pageindex_enabled", return_value=True),
+            mock.patch("documents.views.httpx.get") as get,
+            mock.patch("documents.views.has_perms_owner_aware") as permitted,
+        ):
+            permitted.return_value = False
+            assert self.client.get(url).status_code == 404
+            get.assert_not_called()
+            permitted.return_value = True
+            get.return_value.status_code = 404
+            assert self.client.get(url).json() == {"state": "queued"}
+            get.return_value.status_code = 200
+            result = {
+                "state": "ready",
+                "modified": "2020-01-01T12:00:00Z",
+                "page_count": 7,
+                "error": "private",
+            }
+            get.return_value.json.return_value = result
+            assert self.client.get(url).json()["state"] == "queued"
+            doc.refresh_from_db()
+            result["modified"] = doc.modified.isoformat()
+            assert self.client.get(url).json() == {
+                "state": "ready", "pages": 7, "elapsed": None,
+            }
 
     def test_oversized_question_is_rejected(self) -> None:
         with mock.patch(

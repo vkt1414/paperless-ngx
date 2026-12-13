@@ -16,3 +16,4 @@ COPY --from=ui --chown=1000:1000 /ui/browser/en-US/ documents/static/frontend/en
 RUN rm -rf /usr/src/paperless/static/frontend/en-US && ln -s /usr/src/paperless/src/documents/static/frontend/en-US /usr/src/paperless/static/frontend/en-US
 COPY --chown=1000:1000 src/documents/consumer.py documents/consumer.py
 COPY --chown=1000:1000 src/paperless/parsers/utils.py src/paperless/parsers/tesseract.py paperless/parsers/
+COPY --chown=1000:1000 src/documents/views.py documents/views.py

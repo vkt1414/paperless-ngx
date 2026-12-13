@@ -168,3 +168,13 @@ can restore sessions. On shared devices, clear chats before leaving.
 Reloading, switching documents or leaving reading mode stops a streaming
 answer. Earlier messages are for display only and are not sent as context
 with subsequent questions.
+
+### Chat readiness
+
+The expanded upload tray distinguishes successful import from indexing.
+The PDF reader checks the authorized document at
+`GET /api/documents/chat/?document_id=ID` every ten seconds while pending.
+It enables chat after the index matches the current document revision.
+Elapsed time and page count describe the job, not a completion estimate.
+Readiness confirms the index exists. A working inference server is still
+required, and the index can only include text available in the source PDF.

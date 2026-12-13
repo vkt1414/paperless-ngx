@@ -101,6 +101,9 @@
     </div>
 
     <form class="chat-input border-top p-2">
+      @if (readerId) {
+        <pngx-index-status [documentId]="readerId" [modified]="readerModified" (readiness)="ready.set($event)"></pngx-index-status>
+      }
       <label class="visually-hidden" [attr.for]="readerId ? 'readerChatInput' : 'chatInput'" i18n>Message</label>
       <div class="input-group">
         <input
@@ -108,7 +111,7 @@
           [id]="readerId ? 'readerChatInput' : 'chatInput'"
           class="form-control" name="chatInput" type="text"
             [placeholder]="placeholder"
-            [disabled]="loading()"
+            [disabled]="loading() || (!!readerId && !ready())"
             [ngModel]="input()"
             (ngModelChange)="input.set($event)"
             (keydown)="searchInputKeyDown($event)"
@@ -118,7 +121,7 @@
             <pngx-bs-icon width="1em" height="1em" name="x-lg"></pngx-bs-icon>
           </button>
         } @else {
-          <button class="btn btn-primary" type="button" (click)="sendMessage()" title="Send" i18n-title aria-label="Send" i18n-aria-label>
+          <button class="btn btn-primary" type="button" [disabled]="!!readerId && !ready()" (click)="sendMessage()" title="Send" i18n-title aria-label="Send" i18n-aria-label>
             <pngx-bs-icon width="1em" height="1em" name="arrow-return-left"></pngx-bs-icon>
           </button>
         }

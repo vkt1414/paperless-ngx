@@ -480,7 +480,7 @@
     }
     <aside [class.d-none]="!chatOpen()" aria-label="Document chat" i18n-aria-label>
       @for (id of [documentId()]; track id) {
-        <pngx-chat [readerId]="id"></pngx-chat>
+        <pngx-chat [readerId]="id" [readerModified]="document()?.modified"></pngx-chat>
       }
     </aside>
   }

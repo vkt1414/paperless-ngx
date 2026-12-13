@@ -60,6 +60,7 @@ describe('ChatComponent', () => {
     reader.componentRef.setInput('readerId', 42)
     reader.detectChanges()
     expect(reader.nativeElement.textContent).toContain('Earlier question')
+    reader.componentInstance.ready.set(true)
     reader.componentInstance.input.set('Quote the heading')
     reader.componentInstance.sendMessage()
     expect(chatService.streamChat).toHaveBeenCalledWith(42, 'Quote the heading')
@@ -76,6 +77,7 @@ describe('ChatComponent', () => {
     const reader = TestBed.createComponent(ChatComponent)
     reader.componentRef.setInput('readerId', 44)
     reader.detectChanges()
+    reader.componentInstance.ready.set(true)
     reader.componentInstance.input.set('Where?')
     reader.componentInstance.sendMessage()
     const references = [{ id: 44, title: 'Sample', pages: [2] }]

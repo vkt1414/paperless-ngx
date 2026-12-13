@@ -2554,6 +2554,38 @@ class ChatStreamingView(GenericAPIView[Any]):
     permission_classes = (IsAuthenticated, ViewDocumentsPermissions)
     serializer_class = ChatStreamingSerializer
 
+    def get(self, request, *args, **kwargs):
+        """Return only the requesting user's document readiness, never raw sidecar data."""
+        from paperless_ai.chat import _pageindex_enabled
+
+        if not AIConfig().ai_enabled or not _pageindex_enabled():
+            return Response({"state": "disabled"})
+        field = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+        doc_id = field.run_validation(request.query_params.get("document_id"))
+        doc = Document.objects.select_related("root_document__owner").filter(pk=doc_id).first()
+        if not doc or not has_perms_owner_aware(request.user, "view_document", doc):
+            return Response(status=404)
+
+        base = os.environ.get("PAPERLESS_PAGEINDEX_URL", "http://pageindex:8899")
+        try:
+            response = httpx.get(f"{base.rstrip('/')}/status/{doc_id}", timeout=3)
+            if response.status_code == 404:
+                return Response({"state": "queued"})
+            response.raise_for_status()
+            entry = response.json()
+            state = entry["state"]
+            if state == "ready" and datetime.fromisoformat(entry["modified"]) != doc.modified:
+                state = "queued"
+            if state not in ("ready", "queued", "indexing", "failed"):
+                state = "unavailable"
+            return Response({
+                "state": state,
+                "pages": entry.get("page_count"),
+                "elapsed": entry.get("elapsed_seconds"),
+            })
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return Response({"state": "unavailable"})
+
     def post(self, request, *args, **kwargs):
         ai_config = AIConfig()
         if not ai_config.ai_enabled:

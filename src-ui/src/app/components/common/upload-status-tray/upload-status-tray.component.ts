@@ -6,6 +6,7 @@ import {
   NgbAlertModule,
   NgbProgressbarModule,
 } from '@ng-bootstrap/ng-bootstrap'
+import { IndexStatusComponent } from 'src/app/components/chat/chat/index-status.component'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { ComponentWithPermissions } from 'src/app/components/with-permissions/with-permissions.component'
 import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
@@ -29,6 +30,7 @@ import {
   templateUrl: './upload-status-tray.component.html',
   styleUrls: ['./upload-status-tray.component.scss'],
   imports: [
+    IndexStatusComponent,
     IfPermissionsDirective,
     NgClass,
     NgTemplateOutlet,
@@ -44,6 +46,8 @@ export class UploadStatusTrayComponent extends ComponentWithPermissions {
   private permissionsService = inject(PermissionsService)
   private uploadDocumentsService = inject(UploadDocumentsService)
 
+  readonly aiEnabled = this.settingsService.getSignal<boolean>(SETTINGS_KEYS.AI_ENABLED)
+  readonly success = FileStatusPhase.SUCCESS
   readonly collapsed = signal(false)
 
   constructor() {

@@ -40,6 +40,9 @@
       @if (isFinished(status)) {
         <div>
           @if (status.documentId) {
+            @if (status.phase === success && aiEnabled()) {
+              <pngx-index-status [documentId]="status.documentId"></pngx-index-status>
+            }
             <a class="btn btn-sm btn-outline-primary btn-open" [routerLink]="['/documents', status.documentId]" (click)="dismiss(status)">
               <small i18n>Open document</small>
               <pngx-bs-icon name="arrow-right-short"></pngx-bs-icon>
