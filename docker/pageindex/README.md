@@ -178,3 +178,8 @@ It enables chat after the index matches the current document revision.
 Elapsed time and page count describe the job, not a completion estimate.
 Readiness confirms the index exists. A working inference server is still
 required, and the index can only include text available in the source PDF.
+
+The root stack sets `PAGEINDEX_SUMMARY_CONCURRENCY=1` to limit outstanding
+model requests to one per indexing stage (summaries and expansion can
+overlap). This reduces queueing on a shared single-slot server. An active
+inference can still delay chat. The NVIDIA stack keeps the SDK defaults.

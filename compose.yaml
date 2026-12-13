@@ -67,6 +67,7 @@ services:
     environment:
       PAPERLESS_USERNAME: admin
       POLL_SECONDS: "10"
+      PAGEINDEX_SUMMARY_CONCURRENCY: "1"
     command: ["/bin/sh", "-ec", 'export PAPERLESS_PASSWORD="$$(cat /login/password)"; exec python /app/sidecar.py']
     volumes: [index:/data, login:/login:ro]
 volumes:

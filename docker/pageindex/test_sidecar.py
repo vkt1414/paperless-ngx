@@ -134,3 +134,19 @@ def test_page_only_even_for_exact_matches(client, library, answer, monkeypatch):
     monkeypatch.setattr(pymupdf, "open", Mock(side_effect=AssertionError))
     _, refs = app.resolve_answer(client, answer, {"1": library["1"]})
     assert refs == [{"id": 1, "title": "Doc 1", "pages": [1], "highlights": []}]
+
+
+def test_limit_index_queue_only_on_configured_servers(monkeypatch, tmp_path):
+    constructor = Mock()
+    monkeypatch.setattr("pageindex.PageIndexClient", constructor)
+    monkeypatch.setattr(app, "_model", lambda: "openai/library")
+    monkeypatch.setattr(app, "STORE", tmp_path)
+    monkeypatch.delenv("PAGEINDEX_SUMMARY_CONCURRENCY", raising=False)
+    app._client()
+    original = constructor.call_args.kwargs
+    assert "summary_concurrency" not in original["index"]
+    monkeypatch.setenv("PAGEINDEX_SUMMARY_CONCURRENCY", "1")
+    app._client()
+    limited = constructor.call_args.kwargs
+    assert limited["index"] == {**original["index"], "summary_concurrency": 1}
+    assert limited["chat"] == original["chat"]

@@ -90,8 +90,12 @@ def _client():
 
     backend = {"api_key": "x", "base_url": LLAMA_BASE_URL, "timeout": REQUEST_TIMEOUT}
     model = _model()
+    index = {"model": model, "backend": backend, "storage_path": str(STORE / "trees")}
+    # Limit queued work on a shared local server without changing the tree strategy.
+    if limit := os.environ.get("PAGEINDEX_SUMMARY_CONCURRENCY"):
+        index["summary_concurrency"] = int(limit)
     return PageIndexClient(
-        index={"model": model, "backend": backend, "storage_path": str(STORE / "trees")},
+        index=index,
         chat={"model": model, "backend": backend},
     )
 
