@@ -322,11 +322,27 @@ describe('DocumentDetailComponent', () => {
     fixture.detectChanges()
   }
 
+  it('keeps metadata behind Edit details even on a metadata URL', () => {
+    jest.spyOn(component, 'aiEnabled', 'get').mockReturnValue(true)
+    jest.spyOn(component, 'archiveContentRenderType', 'get').mockReturnValue(component.ContentRenderType.PDF)
+    component.wideScreen.set(true)
+    initNormally()
+    component.activeNavID.set(component.DocumentDetailNavIDs.Metadata)
+    fixture.detectChanges()
+    expect(component.reading).toBe(true)
+    component.toggleReader()
+    expect(component.reading).toBe(false)
+    component.activeNavID.set(component.DocumentDetailNavIDs.Content)
+    expect(component.reading).toBe(false)
+    component.toggleReader()
+    expect(component.reading).toBe(true)
+    expect(component.activeNavID()).toBe(component.DocumentDetailNavIDs.Content)
+  })
+
   it('shows a docked reader for AI-enabled PDFs and retains the edit form', () => {
     jest.spyOn(component, 'aiEnabled', 'get').mockReturnValue(true)
     jest.spyOn(component, 'archiveContentRenderType', 'get').mockReturnValue(component.ContentRenderType.PDF)
     component.wideScreen.set(true)
-    component.preferReading.set(true)
     component.chatOpen.set(true)
     initNormally()
     const root = fixture.nativeElement
@@ -345,7 +361,7 @@ describe('DocumentDetailComponent', () => {
     component.wideScreen.set(false)
     fixture.detectChanges()
     expect(root.querySelector('.reader-layout')).toBeNull()
-    localStorage.removeItem('pngx.reader')
+    expect(localStorage.getItem('pngx.reader')).toBeNull()
     localStorage.removeItem('pngx.chatWidth')
   })
 

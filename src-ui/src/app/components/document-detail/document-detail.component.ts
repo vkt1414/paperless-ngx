@@ -382,7 +382,7 @@ export class DocumentDetailComponent
   }
 
   readonly wideScreen = signal(window.innerWidth >= 992)
-  readonly preferReading = signal(localStorage.getItem('pngx.reader') !== 'edit')
+  private readonly editingDetails = signal(false)
   readonly chatWidth = signal(this.boundWidth(Number(localStorage.getItem('pngx.chatWidth')) || 33))
   readonly chatOpen = signal(localStorage.getItem('pngx.chatOpen') !== 'false')
 
@@ -393,8 +393,7 @@ export class DocumentDetailComponent
   }
 
   get reading(): boolean {
-    return this.canRead && this.preferReading() &&
-      (!this.activeNavID() || this.activeNavID() === DocumentDetailNavIDs.Details)
+    return this.canRead && !this.editingDetails()
   }
 
   @HostListener('window:resize')
@@ -403,12 +402,7 @@ export class DocumentDetailComponent
   }
 
   toggleReader(): void {
-    const open = !this.reading
-    this.preferReading.set(open)
-    localStorage.setItem('pngx.reader', open ? 'read' : 'edit')
-    if (open && this.activeNavID() !== DocumentDetailNavIDs.Details) {
-      this.nav.select(DocumentDetailNavIDs.Details)
-    }
+    this.editingDetails.update((editing) => !editing)
   }
 
   toggleReaderChat(): void {
@@ -708,6 +702,9 @@ export class DocumentDetailComponent
             }
             this.router.navigate(['404'], { replaceUrl: true })
             return
+          }
+          if (this.documentId() !== doc.id) {
+            this.editingDetails.set(false)
           }
           this.documentId.set(doc.id)
           this.chatHighlights.set([])
