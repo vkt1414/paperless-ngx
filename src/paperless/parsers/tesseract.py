@@ -608,6 +608,23 @@ class RasterisedDocumentParser:
                             "rotate_pages_threshold", "clean"):
                     args.pop(key, None)
                 args.update(redo_ocr=True, pages=",".join(map(str, pages)))
+                # PDF/A conversion rejects unembedded CID fonts after OCR.
+                # Check first so recognition runs only once and keeps native text.
+                if args["output_type"].startswith("pdfa"):
+                    import pikepdf
+                    from ocrmypdf.pdfa import find_nonembedded_cid_fonts
+
+                    try:
+                        with pikepdf.open(document_path) as pdf:
+                            if find_nonembedded_cid_fonts(pdf):
+                                self.log.warning(
+                                    "Mixed PDF: non-embedded CID fonts, saving "
+                                    "searchable PDF instead of PDF/A",
+                                )
+                                args["output_type"] = "pdf"
+                                args.pop("color_conversion_strategy", None)
+                    except pikepdf.PdfError:
+                        self.log.debug("Leaving font checks to OCRmyPDF")
                 self.log.debug("Mixed PDF: OCR on %d image pages", len(pages))
                 self.text = text_original
                 try:

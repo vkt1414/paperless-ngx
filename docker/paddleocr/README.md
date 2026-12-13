@@ -97,3 +97,9 @@ Existing invisible OCR on selected pages may be replaced. This does
 not interpret arrows or recover the logical structure of a diagram.
 Text-only digital PDFs retain their fast path. Set the flag to 0 to
 restore upstream behavior. Existing files require reprocessing.
+
+In mixed-PDF mode, a PDF containing unembedded CID fonts uses a regular
+searchable PDF archive instead of PDF/A. OCRmyPDF refuses PDF/A conversion
+for those fonts because substituting glyphs can corrupt searchable text.
+The source remains intact. Disable mixed-PDF mode if every archive must
+conform to PDF/A.
